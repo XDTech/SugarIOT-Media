@@ -92,39 +92,56 @@ public class DeviceService {
     }
 
 
-    // 分页查询
+    // 分页查询（支持多条件筛选）
     public Page<DeviceModel> getDevicePageList(Integer pi, Integer ps, String name, Long tenantId) {
-        // Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
-        PageRequest pageRequest = PageRequest.of(pi - 1, ps);
-        Specification<DeviceModel> specification = (Root<DeviceModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
+        return getDevicePageList(pi, ps, name, null, null, null, null, null, null, null, tenantId);
+    }
 
-            // 用于暂时存放查询条件的集合
+    /**
+     * 分页查询：支持设备名称/编号/IP/类型/厂商/型号/传输方式/网络类型筛选。
+     */
+    public Page<DeviceModel> getDevicePageList(
+            Integer pi, Integer ps, String name, String deviceId, String host,
+            String deviceType, String manufacturer, String model,
+            String transport, String netType, Long tenantId) {
+        PageRequest pageRequest = PageRequest.of(Math.max(pi - 1, 0), ps);
+        Specification<DeviceModel> specification = (Root<DeviceModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
             List<Predicate> predicatesList = new ArrayList<>();
 
             if (!StrUtil.isEmpty(name)) {
-                predicatesList.add(cb.like(root.get("name"), "%" + name + "%"));
+                predicatesList.add(cb.like(cb.lower(root.get("name")), "%" + name.toLowerCase() + "%"));
+            }
+            if (!StrUtil.isEmpty(deviceId)) {
+                predicatesList.add(cb.like(root.get("deviceId"), "%" + deviceId + "%"));
+            }
+            if (!StrUtil.isEmpty(host)) {
+                predicatesList.add(cb.like(root.get("host"), "%" + host + "%"));
+            }
+            if (!StrUtil.isEmpty(deviceType)) {
+                predicatesList.add(cb.equal(root.get("deviceType"),
+                        org.sugar.media.enums.DeviceTypeEnum.valueOf(deviceType.trim())));
+            }
+            if (!StrUtil.isEmpty(manufacturer)) {
+                predicatesList.add(cb.like(cb.lower(root.get("manufacturer")), "%" + manufacturer.toLowerCase() + "%"));
+            }
+            if (!StrUtil.isEmpty(model)) {
+                predicatesList.add(cb.like(cb.lower(root.get("model")), "%" + model.toLowerCase() + "%"));
+            }
+            if (!StrUtil.isEmpty(transport)) {
+                predicatesList.add(cb.equal(cb.upper(root.get("transport")), transport.trim().toUpperCase()));
+            }
+            if (!StrUtil.isEmpty(netType)) {
+                predicatesList.add(cb.equal(root.get("netType"),
+                        org.sugar.media.enums.NetworkEnum.valueOf(netType.trim())));
             }
             if (tenantId != null) {
                 predicatesList.add(cb.equal(root.get("tenantId"), tenantId));
             }
-            // --------------------------------------------
-            // 模糊查询
-            /**
-             if (!StrUtil.isEmpty(username)) {
-             predicatesList.add(cb.like(root.get("username"), "%" + username + "%"));
-             }
-             if (!StrUtil.isEmpty(status)) {
-             predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
-             }
-             **/
-            Predicate[] p = new Predicate[predicatesList.size()];
-            query.where(predicatesList.toArray(p));
+            query.where(predicatesList.toArray(new Predicate[0]));
             query.orderBy(cb.desc(root.get("createdAt")));
             return query.getGroupRestriction();
-
         };
         return this.deviceRepo.findAll(specification, pageRequest);
-
     }
 
     public void write2cache() {

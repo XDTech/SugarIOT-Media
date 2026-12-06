@@ -62,25 +62,68 @@ public class DeviceController {
     private SipConfUtils sipConfUtils;
 
     @GetMapping("/page/list")
-    public ResponseEntity<?> getDevicePageList(@RequestParam Integer pi, @RequestParam Integer ps, @RequestParam(required = false) String name) {
+    public ResponseEntity<?> getDevicePageList(
+            @RequestParam Integer pi,
+            @RequestParam Integer ps,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String deviceId,
+            @RequestParam(required = false) String host,
+            @RequestParam(required = false) String deviceType,
+            @RequestParam(required = false) String manufacturer,
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String transport,
+            @RequestParam(required = false) String netType,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String synced) {
 
+        Long tenantId = this.userSecurity.getCurrentTenantId();
 
-        Page<DeviceModel> devicePageList = this.deviceService.getDevicePageList(pi, ps, name, this.userSecurity.getCurrentTenantId());
+        // 在线状态 / 同步状态依赖运行时数据，先取全量候选再内存过滤后分页；
+        // 其余条件直接下推到数据库。
+        boolean needMemoryFilter = org.springframework.util.StringUtils.hasText(status)
+                || org.springframework.util.StringUtils.hasText(synced);
+        Page<DeviceModel> devicePage;
+        if (needMemoryFilter) {
+            devicePage = this.deviceService.getDevicePageList(
+                    1, Integer.MAX_VALUE, name, deviceId, host, deviceType,
+                    manufacturer, model, transport, netType, tenantId);
+        } else {
+            devicePage = this.deviceService.getDevicePageList(
+                    pi, ps, name, deviceId, host, deviceType,
+                    manufacturer, model, transport, netType, tenantId);
+        }
 
-        List<DeviceBean> deviceBeans = BeanConverterUtil.convertList(devicePageList.getContent(), DeviceBean.class);
-
-
-        deviceBeans = deviceBeans.stream().peek((deviceBean -> {
+        List<DeviceBean> deviceBeans = BeanConverterUtil.convertList(devicePage.getContent(), DeviceBean.class);
+        List<DeviceBean> filled = deviceBeans.stream().peek((deviceBean -> {
             deviceBean.setStatus(this.sipCacheService.isOnline(deviceBean.getDeviceId()) ? StatusEnum.online.getStatus() : StatusEnum.offline.getStatus());
-
             int size = this.channelService.getDeviceChannelList(deviceBean.getId()).size();
             deviceBean.setChannel(size);
+        })).filter(bean -> {
+            if (org.springframework.util.StringUtils.hasText(status)
+                    && !status.equalsIgnoreCase(bean.getStatus())) {
+                return false;
+            }
+            if (org.springframework.util.StringUtils.hasText(synced)) {
+                boolean isSynced = bean.getSyncTime() != null;
+                if ("true".equalsIgnoreCase(synced) && !isSynced) return false;
+                if ("false".equalsIgnoreCase(synced) && isSynced) return false;
+            }
+            return true;
+        }).toList();
 
+        long total;
+        List<DeviceBean> pageBeans;
+        if (needMemoryFilter) {
+            total = filled.size();
+            int from = Math.max((pi - 1) * ps, 0);
+            int to = Math.min(from + ps, filled.size());
+            pageBeans = from >= filled.size() ? List.of() : filled.subList(from, to);
+        } else {
+            total = devicePage.getTotalElements();
+            pageBeans = filled;
+        }
 
-        })).toList();
-
-        return ResponseEntity.ok(ResponseBean.success(devicePageList.getTotalElements(), deviceBeans));
-
+        return ResponseEntity.ok(ResponseBean.success(total, pageBeans));
     }
 
     @GetMapping("/{deviceId}")

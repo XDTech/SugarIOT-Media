@@ -10,23 +10,26 @@ import org.hibernate.annotations.DynamicInsert;
 import org.hibernate.annotations.GenericGenerator;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.sugar.media.enums.AppEnum;
-import org.sugar.media.enums.AutoCloseEnum;
-import org.sugar.media.enums.StatusEnum;
+import org.sugar.media.enums.GbChannelSourceTypeEnum;
+import org.sugar.media.enums.GbPushStatusEnum;
 
 import java.util.Date;
 
 /**
  * Date:2024/12/13 11:55:25
  * Author：Tobin
- * Description: 级联通道
+ * Description: 级联共享通道（共享关系，不复制来源业务数据）
  */
-
 @Data
 @Entity
-@Table(name = "gb_platform_channel", schema = "public", indexes = {@Index(name = "idx_device_tenantId", columnList = "tenantId"), @Index(name = "idx_device_Id", columnList = "deviceId")})
-// 1.表名 2.模式
+@Table(name = "gb_platform_channel", schema = "public", indexes = {
+        @Index(name = "idx_device_tenantId", columnList = "tenantId"),
+        @Index(name = "idx_device_Id", columnList = "deviceId"),
+        @Index(name = "idx_gpc_platform", columnList = "platformId"),
+        @Index(name = "idx_gpc_source", columnList = "sourceType,sourceId")
+})
 @DynamicInsert
-@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"}) // 忽略  lazy 层级/为空 时候的引用
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class GbPlatformChannelModel {
     @Id
     @GeneratedValue(generator = "snowFlakeId")
@@ -34,12 +37,12 @@ public class GbPlatformChannelModel {
     @Column(name = "id")
     private Long id;
 
+    /** 上级平台数据库主键（不是国标编号） */
+    @NotNull
+    private Long platformId;
 
     @NotNull
-    private Long platformId;// 平台id
-
-    @NotNull
-    private Long tenantId;// 租户id
+    private Long tenantId;
 
     @CreationTimestamp
     private Date createdAt;
@@ -47,38 +50,73 @@ public class GbPlatformChannelModel {
     @UpdateTimestamp
     private Date updatedAt;
 
+    // ==================== 来源关联（核心身份） ====================
+
+    /** 来源类型：GB / PROXY / LIVE */
+    @Enumerated(EnumType.STRING)
+    @Column(columnDefinition = "varchar(16)")
+    private GbChannelSourceTypeEnum sourceType;
+
+    /** 来源业务表记录 ID；与 sourceType 组合唯一定位本地通道 */
+    private Long sourceId;
+
+    // ==================== 兼容旧字段 ====================
+    // 旧版共享关系用 mediaId + app 定位通道；新逻辑以 sourceType+sourceId 为准。
+    // 保留字段只是为了兼容历史数据与旧前端，不再参与唯一定位。
+
+    /** @deprecated 使用 sourceType + sourceId */
+    @Deprecated
+    private Long mediaId;
+
+    /** @deprecated 使用 sourceType */
+    @Deprecated
+    private AppEnum app;
+
+    /** @deprecated 来源设备的国标编号，仅供旧索引兼容 */
+    @Deprecated
+    private String deviceId;
+
+    // ==================== 目录信息（上级平台看到的） ====================
+
+    /** 共享给上级平台使用的国标通道编号 */
     @NotBlank
     private String channelCode;
 
-    @NotNull
-    private Long mediaId;// 选择的media  id
-
-
-    @NotNull
-    private AppEnum app;//媒体类型 （拉流代理、gb）
-
-    // 格式为 租户编码（6位）+0000+132+7为流水号
-    private String channelName;           // 通道名称
-    private String manufacturer;   // 设备制造商
-    private String model;          // 设备类型
-    private String owner;          // 设备所有者
-    private String civilCode;      // 行政区域编码 SIP服务器域
-    private String address;        // 设备地址
-    private Integer parental;          // 是否为子设备 (0: 无父设备, 1: 有父设备)
-    private String parentId;       // 父设备 ID 此处应该是sip 服务的id eg:34020000002000000001
-    private Integer safetyWay;         // 安全传输方式 (0: 无安全措施, 1: S/MIME 签名, 2: S/MIME 加密, 3: 签名+加密)
-    private Integer registerWay;       // 注册方式 (1: 符合 GB/T 28181)
-    private Integer secrecy;           // 是否涉密 (0: 非涉密, 1: 涉密)
-
+    /** 共享给上级平台使用的通道名称 */
+    private String channelName;
+    private String manufacturer;
+    private String model;
+    private String owner;
+    private String civilCode;
+    private String address;
+    private Integer parental;
+    private String parentId;
+    private Integer safetyWay;
+    private Integer registerWay;
+    private Integer secrecy;
     private String lng;
-
     private String lat;
+    private Integer ptzType;
 
+    /** 备注 */
+    private String remark;
 
-    // 1-球机； 2-半球； 3-固定枪机；4-遥控枪机。
-    private Integer ptzType;//
+    // ==================== 共享状态 / 目录推送 ====================
 
-    private Date syncTime; // 通道同步时间
+    /** 是否启用共享 */
+    @Column(columnDefinition = "bool default true")
+    private Boolean enabled = true;
 
+    /** 目录推送状态 */
+    @Enumerated(EnumType.STRING)
+    @Column(columnDefinition = "varchar(16) default 'PENDING'")
+    private GbPushStatusEnum pushStatus = GbPushStatusEnum.PENDING;
 
+    /** 最近推送时间 */
+    private Date lastPushTime;
+
+    /** 最近推送错误信息 */
+    private String pushError;
+
+    private Date syncTime;
 }

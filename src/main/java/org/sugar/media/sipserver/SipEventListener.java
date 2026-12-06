@@ -66,6 +66,9 @@ public class SipEventListener implements SipListener {
     @Resource
     private ProcessInviteResponse processInviteResponse;
 
+    @Resource
+    private org.sugar.media.sipclient.GbPlatformCatalogPush gbPlatformCatalogPush;
+
 
     /**
      * 收到设备的请求
@@ -151,6 +154,12 @@ public class SipEventListener implements SipListener {
                             session.setLastRegisterTime(System.currentTimeMillis());
                             session.setLastRegisterError(null);
                             log.info("注册成功: platform={}", session.getPlatform().getPlatformId());
+                            // 上级平台恢复连接：补发离线期间的目录新增/删除
+                            try {
+                                gbPlatformCatalogPush.resyncPending(session.getPlatform().getId());
+                            } catch (Exception e) {
+                                log.error("补发目录失败: platform={}", session.getPlatform().getPlatformId(), e);
+                            }
                         }
                         return;
                     }

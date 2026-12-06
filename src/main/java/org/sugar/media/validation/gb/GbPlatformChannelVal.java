@@ -1,12 +1,13 @@
 package org.sugar.media.validation.gb;
 
-import java.util.Date;
-
 import lombok.Data;
-import org.sugar.media.enums.AppEnum;
-import jakarta.validation.constraints.NotBlank;
+import org.sugar.media.enums.GbChannelSourceTypeEnum;
+import org.sugar.media.enums.GbPushStatusEnum;
+
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.groups.Default;
+
+import java.util.Date;
 
 /**
  * (GbPlatformChannel)表验证类
@@ -17,61 +18,40 @@ import jakarta.validation.groups.Default;
 @Data
 public class GbPlatformChannelVal {
 
-    //@NotBlank(message = "username can not be null")
-    //private String username;
-
     @NotNull(message = "id can not be null", groups = Update.class)
     private Long id;
 
-    private String address;
-
-    /** 媒体类型：rtp / proxy / live，与 GbPlatformChannelModel.app 同类型，避免 Integer→Enum 拷贝失败 */
-    private AppEnum app;
-
-    private String channelCode;
-
-    private String channelName;
-
-    private String civilCode;
-
-    private String lat;
-
-    private String lng;
-
-    private String manufacturer;
-
-    private Long mediaId;
-
-    private String model;
-
-    private String owner;
-
-    private String parentId;
-
-    private Integer parental;
-
     private Long platformId;
 
-    private Integer ptzType;
+    /** 来源类型：GB / PROXY / LIVE */
+    private GbChannelSourceTypeEnum sourceType;
 
-    private Integer registerWay;
+    /** 来源业务表记录 ID */
+    private Long sourceId;
 
+    private String channelCode;
+    private String channelName;
+    private String manufacturer;
+    private String model;
+    private String owner;
+    private String civilCode;
+    private String address;
+    private String lng;
+    private String lat;
+    private Integer parental;
+    private String parentId;
     private Integer safetyWay;
-
+    private Integer registerWay;
     private Integer secrecy;
-
+    private Integer ptzType;
+    private String remark;
+    private Boolean enabled;
+    private GbPushStatusEnum pushStatus;
     private Date syncTime;
 
-    private Long tenantId;
-
-
     public interface Create extends Default {
-
     }
 
     public interface Update extends Default {
-
     }
-
 }
-

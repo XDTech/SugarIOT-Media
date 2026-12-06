@@ -101,9 +101,9 @@ public class GbPlatformCatalog {
 
         GbPlatformModel platform = session.getPlatform();
 
-        // 只返回当前租户、当前上级平台已共享的通道，避免跨租户/跨平台泄露
+        // 只返回当前租户、当前上级平台已共享且启用的通道，避免跨租户/跨平台泄露
         List<GbPlatformChannelModel> channels =
-                this.gbPlatformChannelRepo.findByPlatformIdAndTenantId(
+                this.gbPlatformChannelRepo.findByPlatformIdAndTenantIdAndEnabledTrue(
                         platform.getId(), platform.getTenantId()
                 );
 
