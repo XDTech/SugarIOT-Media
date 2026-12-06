@@ -1,10 +1,12 @@
 package org.sugar.media.sipclient;
 
 import cn.hutool.core.lang.UUID;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.sugar.media.model.gb.GbPlatformModel;
 import org.sugar.media.sipserver.SipServer;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 
 import javax.sip.ListeningPoint;
 import javax.sip.SipProvider;
@@ -24,6 +26,9 @@ import java.util.List;
 @Component
 @Slf4j
 public class GbPlatformMessage {
+
+    @Resource
+    private SipLogRecorder sipLogRecorder;
 
     public void keepalive(GbPlatformSession session) throws Exception {
 
@@ -163,5 +168,7 @@ public class GbPlatformMessage {
                 platform.getDeviceId(),
                 session.getKeepaliveInterval()
         );
+        sipLogRecorder.platform(platform, "OUT", "MESSAGE", "心跳保活(Keepalive)",
+                null, "INFO", body, null);
     }
 }

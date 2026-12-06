@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.ObjectUtils;
 import org.sugar.media.sipserver.SipServer;
 import org.sugar.media.sipserver.request.SipRequestService;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 import org.sugar.media.sipserver.utils.SipUtils;
 
 import javax.sip.*;
@@ -46,6 +47,9 @@ public class SipSenderService {
     @Resource
     private SipRequestService sipRequestService;
 
+    @Resource
+    private SipLogRecorder sipLogRecorder;
+
 
     /**
      * 发送401消息
@@ -74,6 +78,7 @@ public class SipSenderService {
                 authHeader.setParameter("nonce", "some_nonce_value");
                 response.setHeader(authHeader);
                 SipServer.udpSipProvider().sendResponse(response);
+                sipLogRecorder.outgoingResponse(request, Response.UNAUTHORIZED, "下发注册挑战 401");
             }
 
         } catch (Exception e) {
@@ -100,6 +105,7 @@ public class SipSenderService {
 
                 response.setReasonPhrase("register error");
                 SipServer.udpSipProvider().sendResponse(response);
+                sipLogRecorder.outgoingResponse(request, Response.UNAUTHORIZED, "设备认证失败 401");
 
             }
 
@@ -157,6 +163,7 @@ public class SipSenderService {
                 }
 
                 SipServer.udpSipProvider().sendResponse(response);
+                sipLogRecorder.outgoingResponse(request, status, "响应 " + status);
             }
 
         } catch (Exception e) {

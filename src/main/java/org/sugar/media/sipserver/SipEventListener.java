@@ -2,6 +2,7 @@ package org.sugar.media.sipserver;
 
 import cn.hutool.core.lang.Console;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import gov.nist.javax.sip.RequestEventExt;
 import gov.nist.javax.sip.ResponseEventExt;
 import gov.nist.javax.sip.header.WWWAuthenticate;
@@ -15,6 +16,7 @@ import org.sugar.media.sipclient.GbPlatformRegister;
 import org.sugar.media.sipclient.GbPlatformSession;
 import org.sugar.media.sipserver.response.ProcessInviteResponse;
 import org.sugar.media.sipserver.sender.SipRequestSender;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 import org.sugar.media.sipserver.sender.SipSenderService;
 import org.sugar.media.sipserver.strategy.signal.SipSignalProcessor;
 import org.sugar.media.sipserver.utils.SipUtils;
@@ -69,6 +71,9 @@ public class SipEventListener implements SipListener {
     @Resource
     private org.sugar.media.sipclient.GbPlatformCatalogPush gbPlatformCatalogPush;
 
+    @Resource
+    private SipLogRecorder sipLogRecorder;
+
 
     /**
      * 收到设备的请求
@@ -113,6 +118,14 @@ public class SipEventListener implements SipListener {
             String method = cseqHeader == null ? null : cseqHeader.getMethod();
             log.info("response method: {}", method);
 
+            // 统一记录收到的 SIP 响应（REGISTER 由级联平台分支按平台维度记录）
+            if (!Request.REGISTER.equals(method)) {
+                String responseEventText = StrUtil.isNotBlank(method)
+                        ? method + " 响应 " + status + " " + response.getReasonPhrase()
+                        : "响应 " + status + " " + response.getReasonPhrase();
+                sipLogRecorder.incomingResponse(response, method, responseEventText);
+            }
+
             // Success / 401（需要带认证重试）
             if (((status >= Response.OK) && (status < Response.MULTIPLE_CHOICES)) || status == Response.UNAUTHORIZED) {
                 if (method != null && method.equals(Request.INVITE)) {
@@ -137,6 +150,10 @@ public class SipEventListener implements SipListener {
                         log.warn("找不到 REGISTER 对应 Session: callId={}", callId);
                         return;
                     }
+
+                    // 级联平台维度：记录 REGISTER 响应
+                    sipLogRecorder.platformResponse(session.getPlatform(), method, status,
+                            response.getReasonPhrase(), callId);
 
                     Header header = response.getHeader(WWWAuthenticateHeader.NAME);
 
@@ -198,6 +215,8 @@ public class SipEventListener implements SipListener {
                             session.setRegistered(false);
                             session.setUnregistering(false);
                             session.setLastRegisterError(status + " " + response.getReasonPhrase());
+                            sipLogRecorder.platformResponse(session.getPlatform(), method, status,
+                                    response.getReasonPhrase(), callIdHeader.getCallId());
                         }
                     }
                 }

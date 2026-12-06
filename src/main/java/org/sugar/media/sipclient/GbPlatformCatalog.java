@@ -11,6 +11,7 @@ import org.sugar.media.model.gb.GbPlatformChannelModel;
 import org.sugar.media.model.gb.GbPlatformModel;
 import org.sugar.media.repository.gb.GbPlatformChannelRepo;
 import org.sugar.media.sipserver.SipServer;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 import org.sugar.media.sipserver.utils.SipUtils;
 import org.w3c.dom.Document;
 
@@ -46,6 +47,9 @@ public class GbPlatformCatalog {
     @Resource
     private GbPlatformChannelRepo gbPlatformChannelRepo;
 
+    @Resource
+    private SipLogRecorder sipLogRecorder;
+
     public void catalogResponse(
             Request request) throws Exception {
 
@@ -65,6 +69,8 @@ public class GbPlatformCatalog {
 
         log.debug("找到上级平台会话: platform={}, deviceId={}",
                 session.getPlatform().getPlatformId(), deviceId);
+        sipLogRecorder.platform(session.getPlatform(), "IN", "MESSAGE", "收到上级平台目录查询",
+                null, "INFO", request.toString(), null);
 
         SipProvider sipProvider = SipServer.udpSipProvider();
 

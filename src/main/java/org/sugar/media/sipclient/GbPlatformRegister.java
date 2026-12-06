@@ -2,11 +2,13 @@ package org.sugar.media.sipclient;
 
 import cn.hutool.core.lang.UUID;
 import cn.hutool.core.util.StrUtil;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.sugar.media.model.gb.GbPlatformModel;
 import org.sugar.media.sipserver.SipServer;
 import org.sugar.media.sipserver.utils.SipDigestUtils;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 
 import javax.sip.ClientTransaction;
 import javax.sip.ListeningPoint;
@@ -32,6 +34,9 @@ import java.util.List;
 @Component
 @Slf4j
 public class GbPlatformRegister {
+
+    @Resource
+    private SipLogRecorder sipLogRecorder;
 
     private Request createRegisterRequest(GbPlatformSession session, SipProvider provider) throws Exception {
         return createRegisterRequest(session, provider, null);
@@ -193,12 +198,16 @@ public class GbPlatformRegister {
             transaction.sendRequest();
 
             log.info("GB28181 REGISTER 已发送: platform={}, callId={}", session.getPlatform().getPlatformId(), session.getCallId());
+            sipLogRecorder.platform(session.getPlatform(), "OUT", "REGISTER", "向上级平台注册",
+                    null, "INFO", request.toString(), session.getCallId());
 
             return session.getCallId();
 
         } catch (Exception e) {
 
             log.error("GB28181 REGISTER失败: {}", session.getPlatform().getPlatformId(), e);
+            sipLogRecorder.platform(session.getPlatform(), "OUT", "REGISTER", "注册发送失败: " + e.getMessage(),
+                    null, "FAIL", e.toString(), session.getCallId());
             return "";
         }
     }
@@ -244,6 +253,10 @@ public class GbPlatformRegister {
 
             log.debug("REGISTER:\n{}", request);
 
+            sipLogRecorder.platform(platform, "OUT", "REGISTER",
+                    expires == 0 ? "注销认证 REGISTER" : "认证 REGISTER",
+                    null, "INFO", request.toString(), session.getCallId());
+
             ClientTransaction transaction = provider.getNewClientTransaction(request);
 
             transaction.sendRequest();
@@ -251,6 +264,8 @@ public class GbPlatformRegister {
         } catch (Exception e) {
 
             log.error("认证 REGISTER 发送失败: platform={}", session.getPlatform().getPlatformId(), e);
+            sipLogRecorder.platform(session.getPlatform(), "OUT", "REGISTER", "认证 REGISTER 发送失败: " + e.getMessage(),
+                    null, "FAIL", e.toString(), session.getCallId());
         }
     }
 
@@ -293,6 +308,8 @@ public class GbPlatformRegister {
 
             log.info("GB28181 注销 REGISTER 已发送: platform={}, callId={}",
                     session.getPlatform().getPlatformId(), session.getCallId());
+            sipLogRecorder.platform(session.getPlatform(), "OUT", "REGISTER", "向上级平台注销",
+                    null, "INFO", request.toString(), session.getCallId());
 
             return session.getCallId();
 
@@ -300,6 +317,8 @@ public class GbPlatformRegister {
 
             session.setUnregistering(false);
             log.error("GB28181 注销失败: {}", session.getPlatform().getPlatformId(), e);
+            sipLogRecorder.platform(session.getPlatform(), "OUT", "REGISTER", "注销发送失败: " + e.getMessage(),
+                    null, "FAIL", e.toString(), session.getCallId());
             return "";
         }
     }

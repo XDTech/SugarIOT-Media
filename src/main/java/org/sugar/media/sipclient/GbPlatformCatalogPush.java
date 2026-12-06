@@ -11,6 +11,7 @@ import org.sugar.media.model.gb.GbPlatformModel;
 import org.sugar.media.repository.gb.GbPlatformChannelRepo;
 import org.sugar.media.repository.gb.GbPlatformRepo;
 import org.sugar.media.sipserver.SipServer;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 
 import javax.sip.ClientTransaction;
 import javax.sip.ListeningPoint;
@@ -41,6 +42,8 @@ public class GbPlatformCatalogPush {
     private GbPlatformRepo gbPlatformRepo;
     @Resource
     private GbPlatformChannelRepo gbPlatformChannelRepo;
+    @Resource
+    private SipLogRecorder sipLogRecorder;
 
     /**
      * 推送一批目录变更。返回是否全部成功。
@@ -63,9 +66,15 @@ public class GbPlatformCatalogPush {
             sendMessage(session, xml);
             log.info("已推送目录通知: platform={}, event={}, count={}",
                     platform.getPlatformId(), event, channels.size());
+            sipLogRecorder.platform(platform, "OUT", "MESSAGE",
+                    "目录通知(" + event.name() + "), " + channels.size() + "个通道",
+                    null, "SUCCESS", xml, null);
             return true;
         } catch (Exception e) {
             log.error("推送目录通知失败: platform={}, event={}", platform.getPlatformId(), event, e);
+            sipLogRecorder.platform(platform, "OUT", "MESSAGE",
+                    "目录通知推送失败(" + event.name() + "): " + e.getMessage(),
+                    null, "FAIL", e.toString(), null);
             return false;
         }
     }

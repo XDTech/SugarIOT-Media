@@ -12,6 +12,7 @@ import org.sugar.media.sipclient.GbPlatformRegister;
 import org.sugar.media.sipclient.GbPlatformSession;
 import org.sugar.media.sipserver.SipServer;
 import org.sugar.media.sipserver.utils.SipConfUtils;
+import org.sugar.media.sipserver.utils.SipLogRecorder;
 import org.sugar.media.repository.gb.GbPlatformChannelRepo;
 import org.sugar.media.beans.ResponseBean;
 import org.springframework.data.domain.Page;
@@ -66,6 +67,9 @@ public class GbPlatformController {
 
     @Resource
     private GbPlatformChannelRepo gbPlatformChannelRepo;
+
+    @Resource
+    private SipLogRecorder sipLogRecorder;
 
     /**
      * 分页查询
@@ -220,6 +224,8 @@ public class GbPlatformController {
         data.put("callId", callId);
         data.put("status", "registering");
         log.info("手动注册已提交: platform={}, callId={}", platform.getPlatformId(), callId);
+        sipLogRecorder.platform(platform, "OUT", "REGISTER", "手动触发注册", null, "INFO",
+                "callId=" + callId, callId);
         return ResponseEntity.ok(ResponseBean.success(data));
     }
 
@@ -248,6 +254,8 @@ public class GbPlatformController {
         data.put("callId", callId);
         data.put("status", "offline");
         log.info("手动注销已提交: platform={}, callId={}", optional.get().getPlatformId(), callId);
+        sipLogRecorder.platform(optional.get(), "OUT", "REGISTER", "手动触发注销", null, "INFO",
+                "callId=" + callId, callId);
         return ResponseEntity.ok(ResponseBean.success(data));
     }
 
@@ -289,6 +297,8 @@ public class GbPlatformController {
         data.put("callId", callId);
         data.put("status", "registering");
         log.info("重启注册已提交: platform={}, newCallId={}", platform.getPlatformId(), callId);
+        sipLogRecorder.platform(platform, "OUT", "REGISTER", "手动重启注册", null, "INFO",
+                "oldCallId=" + oldCallId + ", newCallId=" + callId, callId);
         return ResponseEntity.ok(ResponseBean.success(data));
     }
 
