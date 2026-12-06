@@ -68,7 +68,19 @@ public class DeviceInfoEventService implements SipCmdHandler {
         DeviceModel device = this.deviceService.getDevice(deviceId);
 
         if (ObjectUtil.isNull(device)) {
+            // 数据库按 deviceId 查不到，但缓存里存在该设备（注册鉴权已保证 sipDevice 非空）。
+            // 典型场景：设备改了国标编号后旧编号缓存未清理，设备仍用旧编号注册。
+            // 此时不能用空壳 DeviceModel 落库（deviceId/name/tenantId/deviceType 都是必填），
+            // 先以缓存中的权威设备配置补齐这些字段，避免 JPA 校验失败。
             device = new DeviceModel();
+            cn.hutool.core.bean.BeanUtil.copyProperties(sipDevice, device);
+            // deviceId 以 SIP 报文解析出的为准，name 兜底用 sipDevice 的 name 或 deviceName
+            device.setDeviceId(deviceId);
+            if (cn.hutool.core.util.StrUtil.isBlank(device.getName())) {
+                device.setName(cn.hutool.core.util.StrUtil.blankToDefault(
+                        sipDevice.getName(), cn.hutool.core.util.StrUtil.blankToDefault(sipDevice.getDeviceName(), deviceId)));
+            }
+            log.warn("[SIP服务] 设备{}不在数据库但命中缓存，已用缓存配置补齐必填字段后落库", deviceId);
         }
 
         String xmlContent = this.sipUtils.getXmlContent(request);

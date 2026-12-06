@@ -91,14 +91,14 @@ public class MRecordController {
                 return;
             }
             // filePath 来自 ZLM 回调，可能为空或不带 "www" 前缀；substring 前做保护，避免越界/截错。
-            String filePath = s.getFilePath();
+            String filePath = s.getUrl();
             if (StrUtil.isBlank(filePath)) {
                 return;
             }
             String relativePath = filePath.startsWith(ZlmApiService.savePathPrefix)
                     ? filePath.substring(ZlmApiService.savePathPrefix.length())
                     : filePath;
-            s.setPlayUrl(StrUtil.format("http://{}:{}{}",
+            s.setPlayUrl(StrUtil.format("http://{}:{}/{}",
                     nodeModel.getRemoteIp(), nodeModel.getHttpPort(), relativePath));
         }).collect(Collectors.toList());
 

@@ -197,13 +197,18 @@ public class DeviceController {
         }
 
 
-        // 如果是修改了sip id 先把之前的踢下线
-        if (!code.equals(deviceModel.get().getDeviceId())) {
-            if (this.sipCacheService.isOnline(deviceModel.get().getDeviceId())) {
+        // 如果是修改了 sip id，先把旧的缓存全部清掉：
+        // - deleteDevice 只删「在线状态」key（sip_device_keepalive_*）；
+        // - delSipDevice 删「设备配置」key（sip_device:*）——这个必须删，
+        //   否则旧国标编号仍留在缓存里，设备继续用旧编号也能通过注册鉴权，
+        //   随后 DeviceInfo 回调按旧编号查库查不到，就会 new 出一个必填字段全空的 DeviceModel 导致落库校验失败。
+        String oldDeviceId = deviceModel.get().getDeviceId();
+        if (!code.equals(oldDeviceId)) {
+            if (this.sipCacheService.isOnline(oldDeviceId)) {
                 WebSocketServer.sendSystemMsg(new SocketMsgBean(SocketMsgEnum.gbOffline, new Date(), deviceRegisterVal.getName(), null));
             }
-            this.sipCacheService.deleteDevice(deviceModel.get().getDeviceId());
-
+            this.sipCacheService.deleteDevice(oldDeviceId);
+            this.sipCacheService.delSipDevice(oldDeviceId);
         }
 
 
