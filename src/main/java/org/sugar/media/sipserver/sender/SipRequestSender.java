@@ -136,40 +136,59 @@ public class SipRequestSender {
     }
 
 
+    /**
+     * 给国标推流方（下级设备/下级平台）发送 BYE，通知其停止推流。
+     *
+     * <p>典型触发场景：ZLM 上报国标流无人观看（app=rtp），本平台关闭流的同时
+     * 需要通过 SIP dialog 下发 BYE，否则下级会一直推流。</p>
+     *
+     * <p>注意：无论 BYE 是否发送成功，finally 都会释放 SSRC 会话。
+     * 因为 zlib 已经决定关闭流，即使 BYE 发送失败也不应保留会话，
+     * 否则下次点播会因为残留会话而复用一个不存在的流。</p>
+     */
     @SneakyThrows
     public void sendBye(SsrcInfoBean ssrcInfoBean) {
+        if (ssrcInfoBean == null) {
+            log.warn("[国标停流] ssrcInfoBean 为空，跳过 BYE 下发");
+            return;
+        }
         try {
-
             Dialog dialog = ssrcInfoBean.getDialog();
+            if (dialog == null) {
+                // 会话未建立 dialog（例如点流尚未收到 200 OK）时无法构造 BYE，
+                // 直接跳过发送，但仍会走 finally 释放会话。
+                log.warn("[国标停流] dialog 为空，无法下发 BYE: channelCode={}, ssrc={}, device={}:{}",
+                        ssrcInfoBean.getChannelCode(), ssrcInfoBean.getSsrc(),
+                        ssrcInfoBean.getDeviceHost(), ssrcInfoBean.getDevicePort());
+                return;
+            }
             Request byeRequest = dialog.createRequest(Request.BYE);
-            Console.log(byeRequest.toString());
+            log.info("[国标停流] >>> 下发 BYE: channelCode={}, ssrc={}, device={}:{}, bye={}",
+                    ssrcInfoBean.getChannelCode(), ssrcInfoBean.getSsrc(),
+                    ssrcInfoBean.getDeviceHost(), ssrcInfoBean.getDevicePort(), byeRequest);
             ClientTransaction clientTransaction = SipServer.udpSipProvider().getNewClientTransaction(byeRequest);
             dialog.sendRequest(clientTransaction);
-            sipLogRecorder.outgoingRequest(byeRequest, null, "下发 BYE 结束点播");
-
-            Console.log("发送bye");
+            sipLogRecorder.outgoingRequest(byeRequest, null, "国标无人观看-下发 BYE 停止推流");
+            log.info("[国标停流] BYE 已下发: channelCode={}, ssrc={}", ssrcInfoBean.getChannelCode(), ssrcInfoBean.getSsrc());
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("[国标停流] 下发 BYE 失败: channelCode={}, ssrc={}",
+                    ssrcInfoBean.getChannelCode(), ssrcInfoBean.getSsrc(), e);
         } finally {
-            // 清除缓存
-
+            // 流已被 ZLM 关闭，无论 BYE 是否成功都清理会话，避免残留会话导致下次点播复用空流
             this.ssrcManager.releaseSsrc(ssrcInfoBean.getSsrc(), ssrcInfoBean.getChannelCode());
-
         }
-
-
     }
 
+    /**
+     * 按通道编码查找会话并下发 BYE（兼容旧调用方）。
+     */
     public void sendBye(String channelCode) {
-        // 通过ssrc 查找
         SsrcInfoBean ssrcInfoBean = this.ssrcManager.getSsrcByCode(channelCode);
-        if (ObjectUtil.isNotEmpty(ssrcInfoBean)) {
-
-
-            this.sendBye(ssrcInfoBean);
-
-
+        if (ObjectUtil.isEmpty(ssrcInfoBean)) {
+            log.warn("[国标停流] 按通道编码未找到点流会话，跳过 BYE: channelCode={}", channelCode);
+            return;
         }
+        this.sendBye(ssrcInfoBean);
     }
 
 

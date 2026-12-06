@@ -267,26 +267,63 @@ public class ZlmHookController {
 
         switch (body.getApp()) {
             case "rtp" -> {
-                String hexString = body.getStream();
+                // ========== 国标（GB28181）流无人观看处理 ==========
+                // app=rtp 的流由下级推流方（国标设备，或通过国标注册进来的下级平台）推上来，
+                // 流名格式为 {deviceId}_{channelCode}。
+                // 无人观看时除了让 ZLM 关闭流，还必须给推流方发送 BYE 通知其停止推流，
+                // 否则下级会持续推流，浪费带宽和媒体节点资源。
+                String streamName = body.getStream();
+                StaticLog.info("[国标无人观看] 检测到国标流无人观看: app={}, stream={}, mediaServerId={}, vhost={}",
+                        body.getApp(), streamName, body.getMediaServerId(), body.getVhost());
 
-
-                String channelCode = hexString.split("_")[1];
-                // 通过ssrc 查找
-                SsrcInfoBean ssrcInfoBean = this.ssrcManager.getSsrcByCode(channelCode);
-
-                if (ObjectUtil.isNotEmpty(ssrcInfoBean)) {
-                    // 是否关闭流
-                    Console.log(ssrcInfoBean);
-                    if (ssrcInfoBean.getAutoClose() == AutoCloseEnum.ignore) {
-                        Console.log("不关闭流");
-                        map.put("close", false);// 不关闭
+                // 解析流名，兼容异常格式（避免 split("_")[1] 越界导致整个 hook 抛异常）
+                String deviceCode = null;
+                String channelCode = null;
+                if (StrUtil.isNotBlank(streamName)) {
+                    String[] parts = streamName.split("_", 2);
+                    if (parts.length == 2) {
+                        deviceCode = parts[0];
+                        channelCode = parts[1];
                     } else {
-                        this.sipRequestSender.sendBye(channelCode);
+                        // 兜底：流名只带通道编码时，仍然尝试按整个流名查找点流会话
+                        channelCode = streamName;
                     }
+                }
+                StaticLog.info("[国标无人观看] 流名解析结果: deviceCode={}, channelCode={}", deviceCode, channelCode);
 
+                // 查找点流会话：优先按 channelCode（点流时 SsrcManager 的 key 就是通道编码），
+                // 查不到时兜底按 deviceCode 再查一次，尽可能拿到 dialog 给推流方发 BYE。
+                SsrcInfoBean ssrcInfoBean = null;
+                if (StrUtil.isNotBlank(channelCode)) {
+                    ssrcInfoBean = this.ssrcManager.getSsrcByCode(channelCode);
+                }
+                if (ssrcInfoBean == null && StrUtil.isNotBlank(deviceCode)) {
+                    ssrcInfoBean = this.ssrcManager.getSsrcByCode(deviceCode);
                 }
 
+                if (ObjectUtil.isEmpty(ssrcInfoBean)) {
+                    // 会话已释放（或服务重启导致内存会话丢失）时无法构造带 dialog 的 BYE，
+                    // 此时仍保持 map.close=true 关闭 ZLM 流，并记录详细日志便于溯源。
+                    StaticLog.warn("[国标无人观看] 未找到点流会话，无法通知推流方停止推流: "
+                                    + "deviceCode={}, channelCode={}, stream={}, mediaServerId={}",
+                            deviceCode, channelCode, streamName, body.getMediaServerId());
+                    break;
+                }
 
+                StaticLog.info("[国标无人观看] 命中点流会话: channelCode={}, ssrc={}, deviceCode={}, device={}:{}, autoClose={}",
+                        ssrcInfoBean.getChannelCode(), ssrcInfoBean.getSsrc(), ssrcInfoBean.getDeviceCode(),
+                        ssrcInfoBean.getDeviceHost(), ssrcInfoBean.getDevicePort(), ssrcInfoBean.getAutoClose());
+
+                if (ssrcInfoBean.getAutoClose() == AutoCloseEnum.ignore) {
+                    // autoClose=ignore：业务配置为不自动断流，保持流又不通知推流方停止推流
+                    StaticLog.info("[国标无人观看] autoClose=ignore，不关闭流也不通知推流方: channelCode={}", channelCode);
+                    map.put("close", false);// 不关闭
+                } else {
+                    // 国标流：给下级推流方发送 BYE，通知其停止推流（关闭本地流由 map.close=true 完成）
+                    StaticLog.info("[国标无人观看] 发送 BYE 通知推流方停止推流: channelCode={}, ssrc={}, device={}:{}",
+                            channelCode, ssrcInfoBean.getSsrc(), ssrcInfoBean.getDeviceHost(), ssrcInfoBean.getDevicePort());
+                    this.sipRequestSender.sendBye(ssrcInfoBean);
+                }
             }
 
             case "proxy" -> {
