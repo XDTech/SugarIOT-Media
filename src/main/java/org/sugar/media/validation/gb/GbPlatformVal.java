@@ -3,6 +3,7 @@ package org.sugar.media.validation.gb;
 import java.util.Date;
 
 import lombok.Data;
+import org.sugar.media.enums.NetworkEnum;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.groups.Default;
@@ -43,6 +44,9 @@ public class GbPlatformVal {
     private Long tenantId;
 
     private String transport;
+
+    /** 网络类型：public_net / private_net，与 GbPlatformModel.netType 同类型，避免 String→Enum 拷贝失败 */
+    private NetworkEnum netType;
 
     private String username;
 

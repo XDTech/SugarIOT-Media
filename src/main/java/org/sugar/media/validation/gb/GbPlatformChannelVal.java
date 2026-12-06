@@ -3,6 +3,7 @@ package org.sugar.media.validation.gb;
 import java.util.Date;
 
 import lombok.Data;
+import org.sugar.media.enums.AppEnum;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.groups.Default;
@@ -24,7 +25,8 @@ public class GbPlatformChannelVal {
 
     private String address;
 
-    private Integer app;
+    /** 媒体类型：rtp / proxy / live，与 GbPlatformChannelModel.app 同类型，避免 Integer→Enum 拷贝失败 */
+    private AppEnum app;
 
     private String channelCode;
 

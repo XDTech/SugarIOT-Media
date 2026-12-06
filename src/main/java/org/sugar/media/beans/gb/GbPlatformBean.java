@@ -3,6 +3,7 @@ package org.sugar.media.beans.gb;
 import java.util.Date;
 
 import lombok.Data;
+import org.sugar.media.enums.NetworkEnum;
 
 /**
  * (GbPlatform)表实体类
@@ -39,6 +40,9 @@ public class GbPlatformBean {
     private Long tenantId;
 
     private String transport;
+
+    /** 网络类型：public_net / private_net */
+    private NetworkEnum netType;
 
     private String username;
 

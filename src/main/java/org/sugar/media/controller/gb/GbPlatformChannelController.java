@@ -6,6 +6,8 @@ import org.sugar.media.beans.gb.GbPlatformChannelBean;
 
 import org.sugar.media.utils.BeanConverterUtil;
 import org.sugar.media.validation.gb.GbPlatformChannelVal;
+import org.sugar.media.security.UserSecurity;
+import org.sugar.media.enums.AppEnum;
 import org.sugar.media.beans.ResponseBean;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +37,9 @@ public class GbPlatformChannelController {
      */
     @Resource
     private GbPlatformChannelService gbPlatformChannelService;
+
+    @Resource
+    private UserSecurity userSecurity;
 
     /**
      * 分页查询
@@ -93,6 +98,12 @@ public class GbPlatformChannelController {
 
         GbPlatformChannelModel gbPlatformChannelModel = new GbPlatformChannelModel();
         BeanUtil.copyProperties(gbPlatformChannelVal, gbPlatformChannelModel);
+        // tenantId 取当前登录租户（前端不传，Model 为 @NotNull）
+        gbPlatformChannelModel.setTenantId(this.userSecurity.getCurrentTenantId());
+        // app 媒体类型兜底：国标通道共享默认 rtp（Model 为 @NotNull）
+        if (gbPlatformChannelModel.getApp() == null) {
+            gbPlatformChannelModel.setApp(AppEnum.rtp);
+        }
 
         this.gbPlatformChannelService.createGbPlatformChannel(gbPlatformChannelModel);
 
@@ -122,7 +133,10 @@ public class GbPlatformChannelController {
         }
 
         GbPlatformChannelModel gbPlatformChannelModel = gbPlatformChannelOptional.get();
-        BeanUtil.copyProperties(gbPlatformChannelVal, gbPlatformChannelModel, "createdAt", "updatedAt", "deleted");
+        // 编辑仅允许修改展示信息；tenantId/平台归属/媒体来源/媒体类型不可变，
+        // 且前端表单不提交这些字段，全量拷贝会覆盖成 null 触发 @NotNull 校验失败
+        BeanUtil.copyProperties(gbPlatformChannelVal, gbPlatformChannelModel,
+                "createdAt", "updatedAt", "deleted", "tenantId", "platformId", "mediaId", "app");
 
         this.gbPlatformChannelService.updateGbPlatformChannel(gbPlatformChannelModel);
 

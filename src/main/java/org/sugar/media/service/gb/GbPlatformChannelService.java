@@ -90,7 +90,7 @@ public class GbPlatformChannelService {
              predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
              }
              **/
-            predicatesList.add(cb.equal(root.get("deleted"), false));// 查询没有删除的
+//            predicatesList.add(cb.equal(root.get("deleted"), false));// 查询没有删除的
             Predicate[] p = new Predicate[predicatesList.size()];
             query.where(predicatesList.toArray(p));
             query.orderBy(cb.desc(root.get("createdAt")));
