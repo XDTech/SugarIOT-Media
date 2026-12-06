@@ -1,12 +1,15 @@
 package org.sugar.media.sipclient;
 
 import cn.hutool.core.convert.Convert;
-import cn.hutool.core.lang.Console;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.XmlUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.sugar.media.model.gb.GbPlatformChannelModel;
+import org.sugar.media.model.gb.GbPlatformModel;
+import org.sugar.media.repository.gb.GbPlatformChannelRepo;
 import org.sugar.media.sipserver.SipServer;
 import org.sugar.media.sipserver.utils.SipUtils;
 import org.w3c.dom.Document;
@@ -39,6 +42,10 @@ public class GbPlatformCatalog {
 
     @Resource
     private GbPlatformManager gbPlatformManager;
+
+    @Resource
+    private GbPlatformChannelRepo gbPlatformChannelRepo;
+
     public void catalogResponse(
             Request request) throws Exception {
 
@@ -56,10 +63,8 @@ public class GbPlatformCatalog {
             return;
         }
 
-        Console.log("找到session");
-
-
-        Console.log(this.getDeviceId(request));
+        log.debug("找到上级平台会话: platform={}, deviceId={}",
+                session.getPlatform().getPlatformId(), deviceId);
 
         SipProvider sipProvider = SipServer.udpSipProvider();
 
@@ -91,39 +96,38 @@ public class GbPlatformCatalog {
         );
 
         // =========================
-        // 2. 构造 Catalog XML
+        // 2. 构造 Catalog XML（真实共享通道）
         // =========================
 
-        String xml = """
-            <?xml version="1.0" encoding="GB2312"?>
-            <Response>
-                <CmdType>Catalog</CmdType>
-                <SN>%s</SN>
-                <DeviceID>%s</DeviceID>
-                <SumNum>1</SumNum>
-                <DeviceList Num="1">
-                    <Item>
-                        <DeviceID>%s</DeviceID>
-                        <Name>%s</Name>
-                        <Manufacturer>SugarMedia</Manufacturer>
-                        <Model>IPC</Model>
-                        <Owner>admin</Owner>
-                        <CivilCode>4402000000</CivilCode>
-                        <Address>测试地址</Address>
-                        <Parental>0</Parental>
-                        <SafetyWay>0</SafetyWay>
-                        <RegisterWay>1</RegisterWay>
-                        <Secrecy>0</Secrecy>
-                        <Status>ON</Status>
-                    </Item>
-                </DeviceList>
-            </Response>
-            """.formatted(
-                sn,
-                session.getPlatform().getPlatformId(),
-                "10000000001321111111",
-                session.getPlatform().getPlatformId()
-        );
+        GbPlatformModel platform = session.getPlatform();
+
+        // 只返回当前租户、当前上级平台已共享的通道，避免跨租户/跨平台泄露
+        List<GbPlatformChannelModel> channels =
+                this.gbPlatformChannelRepo.findByPlatformIdAndTenantId(
+                        platform.getId(), platform.getTenantId()
+                );
+
+        StringBuilder xmlBuilder = new StringBuilder();
+        xmlBuilder.append("<?xml version=\"1.0\" encoding=\"GB2312\"?>\n")
+                .append("<Response>\n")
+                .append("  <CmdType>Catalog</CmdType>\n")
+                .append("  <SN>").append(text(sn, "")).append("</SN>\n")
+                // 响应中的 DeviceID 是响应者（本平台注册编号），不是上级平台编号
+                .append("  <DeviceID>").append(text(platform.getDeviceId(), "")).append("</DeviceID>\n")
+                .append("  <SumNum>").append(channels.size()).append("</SumNum>\n")
+                .append("  <DeviceList Num=\"").append(channels.size()).append("\">\n");
+
+        for (GbPlatformChannelModel channel : channels) {
+            appendCatalogItem(xmlBuilder, channel, platform.getDeviceId(), platform.getDomain());
+        }
+
+        xmlBuilder.append("  </DeviceList>\n")
+                .append("</Response>");
+
+        String xml = xmlBuilder.toString();
+
+        log.info("构造Catalog目录: platform={}, tenantId={}, channelCount={}",
+                platform.getPlatformId(), platform.getTenantId(), channels.size());
 
         // =========================
         // 3. Request-URI
@@ -245,6 +249,57 @@ public class GbPlatformCatalog {
                 deviceId,
                 sn
         );
+    }
+
+    /**
+     * 单个共享通道 -> 目录 Item，字段缺失时给出国标默认值而不是测试数据。
+     */
+    private void appendCatalogItem(StringBuilder sb, GbPlatformChannelModel channel,
+                                   String parentId, String domain) {
+        String civilCode = channel.getCivilCode();
+        if (StrUtil.isBlank(civilCode) && StrUtil.isNumeric(domain) && domain.length() >= 8) {
+            civilCode = domain.substring(0, 8);
+        }
+
+        sb.append("    <Item>\n")
+                .append("      <DeviceID>").append(text(channel.getChannelCode(), "")).append("</DeviceID>\n")
+                .append("      <Name>").append(text(channel.getChannelName(), channel.getChannelCode())).append("</Name>\n")
+                .append("      <Manufacturer>").append(text(channel.getManufacturer(), "")).append("</Manufacturer>\n")
+                .append("      <Model>").append(text(channel.getModel(), "")).append("</Model>\n")
+                .append("      <Owner>").append(text(channel.getOwner(), "")).append("</Owner>\n")
+                .append("      <CivilCode>").append(text(civilCode, "")).append("</CivilCode>\n")
+                .append("      <Address>").append(text(channel.getAddress(), "")).append("</Address>\n");
+
+        if (StrUtil.isNotBlank(channel.getLng())) {
+            sb.append("      <Longitude>").append(text(channel.getLng(), "")).append("</Longitude>\n");
+        }
+        if (StrUtil.isNotBlank(channel.getLat())) {
+            sb.append("      <Latitude>").append(text(channel.getLat(), "")).append("</Latitude>\n");
+        }
+
+        sb.append("      <Parental>1</Parental>\n")
+                .append("      <ParentID>").append(text(parentId, "")).append("</ParentID>\n")
+                .append("      <SafetyWay>").append(number(channel.getSafetyWay(), 0)).append("</SafetyWay>\n")
+                .append("      <RegisterWay>").append(number(channel.getRegisterWay(), 1)).append("</RegisterWay>\n")
+                .append("      <Secrecy>").append(number(channel.getSecrecy(), 0)).append("</Secrecy>\n")
+                .append("      <Status>ON</Status>\n")
+                .append("    </Item>\n");
+    }
+
+    private String text(String value, String defaultValue) {
+        String v = StrUtil.isBlank(value) ? defaultValue : value;
+        if (v == null) {
+            return "";
+        }
+        return v.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;");
+    }
+
+    private String number(Integer value, int defaultValue) {
+        return value == null ? String.valueOf(defaultValue) : String.valueOf(value);
     }
 
     private String getDeviceId(Request request) {

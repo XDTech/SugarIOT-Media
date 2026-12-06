@@ -55,6 +55,58 @@ public class GbPlatformManager {
         return sessions.values();
     }
 
+    /**
+     * 按平台数据库主键获取会话（未注册过则返回 null）。
+     */
+    public GbPlatformSession getSession(Long platformId) {
+        return sessions.get(platformId);
+    }
+
+    /**
+     * 获取或创建会话。
+     * <p>
+     * 新增平台无需重启服务即可注册；编辑平台后同步刷新会话里的平台配置引用，
+     * 确保后续注册使用最新的 IP / 端口 / 认证信息。
+     */
+    public GbPlatformSession getOrCreateSession(GbPlatformModel platform) {
+        GbPlatformSession session = sessions.get(platform.getId());
+        if (session == null) {
+            session = new GbPlatformSession(platform);
+            session.setKeepaliveInterval(platform.getExpires() == null ? 60 : platform.getExpires());
+            sessions.put(platform.getId(), session);
+        } else {
+            session.setPlatform(platform);
+            session.setKeepaliveInterval(platform.getExpires() == null ? 60 : platform.getExpires());
+        }
+        return session;
+    }
+
+    /**
+     * 移除会话并清理 Call-ID 索引，用于删除平台或重启注册。
+     */
+    public void removeSession(Long platformId) {
+        GbPlatformSession session = sessions.remove(platformId);
+        if (session != null) {
+            unbindCallId(session);
+            callIdSessions.entrySet().removeIf(entry -> entry.getValue() == session);
+        }
+    }
+
+    /**
+     * 解绑 Call-ID 索引：注销/重启后旧 Call-ID 的响应应被忽略。
+     */
+    public void unbindCallId(GbPlatformSession session) {
+        if (session.getCallId() != null) {
+            unbindCallId(session.getCallId());
+        }
+    }
+
+    public void unbindCallId(String callId) {
+        if (callId != null) {
+            callIdSessions.remove(callId);
+        }
+    }
+
     public void bindCallId(GbPlatformSession session) {
 
         if (session.getCallId() != null) {

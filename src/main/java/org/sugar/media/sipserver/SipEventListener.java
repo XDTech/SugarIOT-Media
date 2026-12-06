@@ -105,21 +105,20 @@ public class SipEventListener implements SipListener {
             log.info("对方返回的响应");
             Response response = responseEvent.getResponse();
             int status = response.getStatusCode();
-            // Success
+
+            CSeqHeader cseqHeader = (CSeqHeader) response.getHeader(CSeqHeader.NAME);
+            String method = cseqHeader == null ? null : cseqHeader.getMethod();
+            log.info("response method: {}", method);
+
+            // Success / 401（需要带认证重试）
             if (((status >= Response.OK) && (status < Response.MULTIPLE_CHOICES)) || status == Response.UNAUTHORIZED) {
-                CSeqHeader cseqHeader = (CSeqHeader) responseEvent.getResponse().getHeader(CSeqHeader.NAME);
-                String method = cseqHeader.getMethod();
-                log.info("response method:" + method);
-                if (method.equals("INVITE")) {
+                if (method != null && method.equals(Request.INVITE)) {
                     // 回复ack
                     this.processInviteResponse.ProcessEvent(responseEvent);
-
                 }
-                
-                // 处理注册消息
-                if (method.equals(Request.REGISTER)) {
-                    // 回复带auth的register
 
+                // 处理注册 / 注销消息
+                if (method != null && method.equals(Request.REGISTER)) {
                     CallIdHeader callIdHeader = (CallIdHeader) response.getHeader(CallIdHeader.NAME);
 
                     if (callIdHeader == null) {
@@ -128,21 +127,31 @@ public class SipEventListener implements SipListener {
 
                     String callId = callIdHeader.getCallId();
 
-
                     // 根据 Call-ID 找到对应平台
                     GbPlatformSession session = gbPlatformManager.getSessionByCallId(callId);
 
                     if (session == null) {
-
                         log.warn("找不到 REGISTER 对应 Session: callId={}", callId);
-
                         return;
                     }
+
                     Header header = response.getHeader(WWWAuthenticateHeader.NAME);
 
                     if (header == null) {
-                        log.info("注册成功");
-                        session.setRegistered(true);
+                        if (session.isUnregistering()) {
+                            // 注销的 200 OK：标记离线，不能被当作注册成功
+                            session.setRegistered(false);
+                            session.setUnregistering(false);
+                            session.setLastKeepaliveTime(0);
+                            session.setCallId(null);
+                            gbPlatformManager.unbindCallId(callId);
+                            log.info("注销成功: platform={}", session.getPlatform().getPlatformId());
+                        } else {
+                            session.setRegistered(true);
+                            session.setLastRegisterTime(System.currentTimeMillis());
+                            session.setLastRegisterError(null);
+                            log.info("注册成功: platform={}", session.getPlatform().getPlatformId());
+                        }
                         return;
                     }
 
@@ -158,17 +167,32 @@ public class SipEventListener implements SipListener {
                     session.setNonce(nonce);
                     log.info("收到 REGISTER 401: platform={}, callId={}", session.getPlatform().getPlatformId(), callId);
 
-
-                    this.gbPlatformRegister.registerWithAuth(session);
-
+                    if (session.isUnregistering()) {
+                        this.gbPlatformRegister.unregisterWithAuth(session);
+                    } else {
+                        this.gbPlatformRegister.registerWithAuth(session);
+                    }
                 }
-
 
             } else if ((status >= Response.TRYING) && (status < Response.OK)) {
                 // 增加其它无需回复的响应，如101、180等
                 log.info("status:" + status);
             } else {
                 log.warn("接收到失败的response响应！status：" + status + ",message:" + response.getReasonPhrase());
+
+                // 注册 / 注销失败：记录到运行态，供前端展示
+                if (method != null && method.equals(Request.REGISTER)) {
+                    CallIdHeader callIdHeader = (CallIdHeader) response.getHeader(CallIdHeader.NAME);
+                    if (callIdHeader != null) {
+                        GbPlatformSession session = gbPlatformManager.getSessionByCallId(callIdHeader.getCallId());
+                        if (session != null) {
+                            session.setRegistered(false);
+                            session.setUnregistering(false);
+                            session.setLastRegisterError(status + " " + response.getReasonPhrase());
+                        }
+                    }
+                }
+
                 if (responseEvent.getDialog() != null) {
                     responseEvent.getDialog().delete();
                 }

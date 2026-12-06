@@ -16,4 +16,13 @@ import java.util.List;
 @Repository
 public interface GbPlatformChannelRepo extends JpaRepository<GbPlatformChannelModel, Long>, JpaSpecificationExecutor<GbPlatformChannelModel> {
 
+    /**
+     * 统计某个上级平台已共享的通道数量（运行态展示用）。
+     */
+    long countByPlatformId(Long platformId);
+
+    /**
+     * 按上级平台 + 租户查询共享通道（目录查询响应用）。
+     */
+    List<GbPlatformChannelModel> findByPlatformIdAndTenantId(Long platformId, Long tenantId);
 }
