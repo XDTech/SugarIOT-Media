@@ -562,4 +562,137 @@ public class ZlmApiService {
 
         }
     }
+
+
+    /**
+     * 启动 PS-RTP 推流
+     *
+     * @param nodeModel ZLM节点
+     * @param vhost     虚拟主机
+     * @param app       应用名
+     * @param stream    流ID
+     * @param ssrc      RTP SSRC
+     * @param dstUrl    目标IP或域名
+     * @param dstPort   目标端口
+     * @param isUdp     是否UDP模式，1=UDP，0=TCP
+     * @param srcPort   本地发送端口，0或null表示随机
+     * @param pt        RTP Payload Type，默认96
+     * @param usePs     负载类型，1=PS，0=ES
+     * @param onlyAudio 是否仅发送音频，仅usePs=0时有效
+     */
+    public StartSendRtpBean startSendRtp(NodeModel nodeModel, String vhost, String app, String stream, String ssrc, String dstUrl, Integer dstPort, Integer isUdp, Integer srcPort, Integer pt, Integer usePs, Integer onlyAudio) {
+
+        try {
+            UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(this.createZlmHost(nodeModel) + "/index/api/startSendRtp");
+
+            builder.queryParam("secret", nodeModel.getSecret());
+            builder.queryParam("vhost", StrUtil.blankToDefault(vhost, "__defaultVhost__"));
+            builder.queryParam("app", app);
+            builder.queryParam("stream", stream);
+            builder.queryParam("ssrc", ssrc);
+            builder.queryParam("dst_url", dstUrl);
+            builder.queryParam("dst_port", dstPort);
+
+            // UDP/TCP
+            builder.queryParam("is_udp", isUdp == null ? 0 : isUdp);
+
+            // 可选参数
+            if (srcPort != null) {
+                builder.queryParam("src_port", srcPort);
+            }
+
+            builder.queryParam("pt", pt == null ? 96 : pt);
+            builder.queryParam("use_ps", usePs == null ? 1 : usePs);
+
+            if (Integer.valueOf(0).equals(usePs)) {
+                builder.queryParam("only_audio", onlyAudio == null ? 0 : onlyAudio);
+            }
+
+            HttpHeaders headers = new HttpHeaders();
+            HttpEntity<?> entity = new HttpEntity<>(headers);
+
+            ResponseEntity<StartSendRtpBean> exchange = restTemplate.exchange(builder.toUriString(), HttpMethod.GET, entity, StartSendRtpBean.class);
+
+            StartSendRtpBean result = exchange.getBody();
+
+            if (result == null) {
+                StartSendRtpBean bean = new StartSendRtpBean();
+                bean.setCode(-1);
+                bean.setMsg("ZLM返回数据为空");
+                return bean;
+            }
+
+            return result;
+
+        } catch (Exception e) {
+            StaticLog.error("启动ZLM RTP推流失败: {}", e.getMessage());
+
+            StartSendRtpBean bean = new StartSendRtpBean();
+            bean.setCode(-1);
+            bean.setMsg(e.getMessage());
+            return bean;
+        }
+    }
+
+
+    /**
+     * 停止 PS-RTP 推流
+     *
+     * @param nodeModel ZLM节点
+     * @param vhost     虚拟主机
+     * @param app       应用名
+     * @param stream    流ID
+     * @param ssrc      RTP SSRC，为空时关闭该流所有RTP推流
+     */
+    public CommonBean stopSendRtp(
+            NodeModel nodeModel,
+            String vhost,
+            String app,
+            String stream,
+            String ssrc) {
+
+        try {
+            UriComponentsBuilder builder = UriComponentsBuilder
+                    .fromHttpUrl(this.createZlmHost(nodeModel) + "/index/api/stopSendRtp");
+
+            builder.queryParam("secret", nodeModel.getSecret());
+            builder.queryParam("vhost", StrUtil.blankToDefault(vhost, "__defaultVhost__"));
+            builder.queryParam("app", app);
+            builder.queryParam("stream", stream);
+
+            // 指定SSRC时关闭对应推流，不传则关闭该流所有RTP推流
+            if (StrUtil.isNotBlank(ssrc)) {
+                builder.queryParam("ssrc", ssrc);
+            }
+
+            HttpHeaders headers = new HttpHeaders();
+            HttpEntity<?> entity = new HttpEntity<>(headers);
+
+            ResponseEntity<CommonBean> exchange = restTemplate.exchange(
+                    builder.toUriString(),
+                    HttpMethod.GET,
+                    entity,
+                    CommonBean.class
+            );
+
+            CommonBean result = exchange.getBody();
+
+            if (result == null) {
+                CommonBean bean = new CommonBean();
+                bean.setCode(-1);
+                bean.setMsg("ZLM返回数据为空");
+                return bean;
+            }
+
+            return result;
+
+        } catch (Exception e) {
+            StaticLog.error("停止ZLM RTP推流失败: {}", e.getMessage());
+
+            CommonBean bean = new CommonBean();
+            bean.setCode(-1);
+            bean.setMsg(e.getMessage());
+            return bean;
+        }
+    }
 }

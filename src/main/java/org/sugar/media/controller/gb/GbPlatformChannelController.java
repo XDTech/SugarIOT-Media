@@ -109,6 +109,15 @@ public class GbPlatformChannelController {
         }
         GbPlatformChannelBean bean = toBean(optional.get());
         fillLocalInfo(bean, optional.get());
+        // 单条同样按媒体列表解析在线状态，避免 LIVE/PROXY 始终是初始的 OFFLINE
+        if (bean.getSourceType() != null && bean.getSourceId() != null) {
+            gbChannelSourceService.getChannel(bean.getSourceType(), bean.getSourceId(), tenantId)
+                    .ifPresent(info -> {
+                        List<GbChannelSourceInfo> one = List.of(info);
+                        gbChannelSourceService.fillOnlineStatus(one, tenantId);
+                        bean.setOnlineStatus(info.getOnlineStatus());
+                    });
+        }
         return ResponseEntity.ok(ResponseBean.success(bean));
     }
 
@@ -384,7 +393,37 @@ public class GbPlatformChannelController {
             fillLocalInfo(bean, m);
             beans.add(bean);
         }
+        // 在线状态需要在拿到全部本地通道后批量解析（内部会查一次 ZLM 媒体列表），
+        // 避免逐条调用 getMediaListAll 造成 N 次 ZLM 请求；toLiveInfo/toProxyInfo 初始值为 OFFLINE。
+        List<GbChannelSourceInfo> infos = new ArrayList<>();
+        for (GbPlatformChannelBean bean : beans) {
+            if (bean.getSourceType() == null || bean.getSourceId() == null) {
+                continue;
+            }
+            Optional<GbChannelSourceInfo> source = gbChannelSourceService.getChannel(
+                    bean.getSourceType(), bean.getSourceId(), bean.getTenantId());
+            source.ifPresent(infos::add);
+        }
+        gbChannelSourceService.fillOnlineStatus(infos,
+                beans.isEmpty() ? null : beans.get(0).getTenantId());
+        Map<String, String> onlineMap = new HashMap<>();
+        for (GbChannelSourceInfo info : infos) {
+            onlineMap.put(sourceKey(info.getSourceType(), info.getSourceId()), info.getOnlineStatus());
+        }
+        for (GbPlatformChannelBean bean : beans) {
+            if (bean.getSourceType() == null || bean.getSourceId() == null) {
+                continue;
+            }
+            String status = onlineMap.get(sourceKey(bean.getSourceType(), bean.getSourceId()));
+            if (status != null) {
+                bean.setOnlineStatus(status);
+            }
+        }
         return beans;
+    }
+
+    private String sourceKey(GbChannelSourceTypeEnum type, Long sourceId) {
+        return type.name() + ":" + sourceId;
     }
 
     private GbPlatformChannelBean toBean(GbPlatformChannelModel model) {

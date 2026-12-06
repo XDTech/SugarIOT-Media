@@ -3,6 +3,7 @@ package org.sugar.media.controller.gb;
 import org.sugar.media.model.gb.GbPlatformModel;
 import org.sugar.media.service.gb.GbPlatformService;
 import org.sugar.media.beans.gb.GbPlatformBean;
+import org.sugar.media.enums.GbPushStatusEnum;
 
 import org.sugar.media.utils.BeanConverterUtil;
 import org.sugar.media.validation.gb.GbPlatformVal;
@@ -85,6 +86,18 @@ public class GbPlatformController {
 
         List<GbPlatformBean> gbPlatformBeans = BeanConverterUtil.convertList(gbPlatformList.getContent(), GbPlatformBean.class);
 
+        // 填充运行态字段：注册状态 / 共享通道数 / 最后注册时间均来自 sipclient 会话与共享通道表，
+        // 避免前端列表页只能依据 enabled 派生出"离线"的假象。
+        List<GbPlatformModel> platforms = gbPlatformList.getContent();
+        for (int i = 0; i < gbPlatformBeans.size() && i < platforms.size(); i++) {
+            GbPlatformModel platform = platforms.get(i);
+            GbPlatformBean bean = gbPlatformBeans.get(i);
+            GbPlatformSession session = this.platformManager.getSession(platform.getId());
+            bean.setRegisterStatus(resolveRegisterStatus(platform, session));
+            bean.setChannelCount(this.gbPlatformChannelRepo.countByPlatformIdAndPushStatusNot(
+                    platform.getId(), GbPushStatusEnum.DELETING));
+            bean.setLastRegisterTime(session == null ? null : formatTime(session.getLastRegisterTime()));
+        }
 
         return ResponseEntity.ok(ResponseBean.success(gbPlatformList.getTotalElements(), gbPlatformBeans));
 
@@ -325,7 +338,8 @@ public class GbPlatformController {
         runtime.put("expireAt", session == null || session.getLastRegisterTime() <= 0 || platform.getExpires() == null
                 ? null
                 : formatTime(session.getLastRegisterTime() + platform.getExpires() * 1000L));
-        runtime.put("sharedChannelCount", this.gbPlatformChannelRepo.countByPlatformId(id));
+        runtime.put("sharedChannelCount",
+                this.gbPlatformChannelRepo.countByPlatformIdAndPushStatusNot(id, GbPushStatusEnum.DELETING));
         // 级联推流会话当前由 sipserver/INVITE 流程管理，尚未按平台维度统计
         runtime.put("pushCount", 0);
         runtime.put("mediaServerId", this.sipConfUtils.getId());

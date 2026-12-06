@@ -16,4 +16,9 @@ import java.util.List;
 @Repository
 public interface GbPlatformRepo extends JpaRepository<GbPlatformModel, Long>, JpaSpecificationExecutor<GbPlatformModel> {
 
+    /**
+     * 根据上级平台国标编号（INVITE From 头 user）查找启用中的平台配置。
+     * 同一编号理论上可以在不同租户/不同平台配置下重复，调用方需结合远端地址消歧。
+     */
+    List<GbPlatformModel> findByPlatformIdAndEnabledTrue(String platformId);
 }

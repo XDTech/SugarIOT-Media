@@ -175,15 +175,27 @@ public class WebSocketServer {
     }
 
     public static void sendSystemMsg(SocketMsgBean message) {
+        if (onlineSessionClientMap.isEmpty()) {
+            StaticLog.debug("WebSocket 广播跳过：当前无在线客户端，types={}", message.getTypes());
+            return;
+        }
+        final String jsonMessage = JSONUtil.toJsonStr(message);
+        StaticLog.debug("WebSocket 广播消息：types={}，在线客户端={}，body={}",
+                message.getTypes(), onlineSessionClientMap.size(), jsonMessage);
         onlineSessionClientMap.forEach((onlineSid, toSession) -> {
-            String jsonMessage = JSONUtil.toJsonStr(message);
-
-            // 获取或创建队列
-            sessionMessageQueues.computeIfAbsent(onlineSid, sid -> {
-                BlockingQueue<String> queue = new LinkedBlockingQueue<>();
-                startQueueProcessor(onlineSid, toSession, queue);
-                return queue;
-            }).offer(jsonMessage);
+            try {
+                if (!toSession.isOpen()) {
+                    onlineSessionClientMap.remove(onlineSid);
+                    return;
+                }
+                // 同一会话串行发送，避免多线程同时写导致报文交错或异常；同步发送保证即时送达
+                synchronized (toSession) {
+                    toSession.getBasicRemote().sendText(jsonMessage);
+                }
+            } catch (Exception error) {
+                StaticLog.warn("WebSocket 推送失败，client={}，原因={}", onlineSid, error.getMessage());
+                onlineSessionClientMap.remove(onlineSid);
+            }
         });
     }
 

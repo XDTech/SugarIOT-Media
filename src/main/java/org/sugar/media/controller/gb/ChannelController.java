@@ -183,7 +183,8 @@ public class ChannelController {
         if (channel.isEmpty()) return ResponseEntity.ok(ResponseBean.fail("通道不存在"));
 
 
-        Map<String, List<String>> stringListMap = this.channelService.inviteChannel(channel.get());
+        // 页面点播：等 RTP 流真正到达 ZLM 再返回播放地址，避免首次打开无画面
+        Map<String, List<String>> stringListMap = this.channelService.inviteChannel(channel.get(), true);
 
         if (ObjectUtil.isEmpty(stringListMap)) return ResponseEntity.ok(ResponseBean.fail("设备离线，播放失败"));
 

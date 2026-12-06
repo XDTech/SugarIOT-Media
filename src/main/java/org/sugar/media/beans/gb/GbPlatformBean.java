@@ -46,6 +46,14 @@ public class GbPlatformBean {
 
     private String username;
 
+    /** 运行态注册状态：online / offline / registering / error / disabled（非数据库字段） */
+    private String registerStatus;
+
+    /** 已共享给该上级平台的通道数（运行时统计，非数据库字段） */
+    private long channelCount;
+
+    /** 最后注册时间（运行态，非数据库字段） */
+    private String lastRegisterTime;
 
 }
 

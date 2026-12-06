@@ -11,24 +11,32 @@ import org.springframework.stereotype.Service;
  */
 
 @Service
-public class GbPlatformStarter {
+public class GbPlatformStarter implements CommandLineRunner {
     @Resource
     private GbPlatformManager platformManager;
 
     @Resource
     private GbPlatformRegister platformRegister;
 
-    public void run() {
+    @Override
+    public void run(String... args) {
 
         platformManager.loadPlatforms();
 
-        // 2. 向所有上级平台发送 REGISTER
-
+        // 向所有已启用的上级平台发送 REGISTER。
+        // 设置 lastRegisterAttemptTime，让自动重连任务知道注册请求已发出，避免在 401/200
+        // 响应回来前重复发起注册造成注册风暴。
+        long now = System.currentTimeMillis();
         platformManager.getSessions().forEach(s -> {
+            if (s.getPlatform() == null || Boolean.FALSE.equals(s.getPlatform().getEnabled())) {
+                return;
+            }
+            s.setLastRegisterAttemptTime(now);
             String callId = platformRegister.register(s);
-            s.setCallId(callId);
+            if (callId == null || callId.isEmpty()) {
+                return;
+            }
             platformManager.bindCallId(s);
-
         });
     }
 }

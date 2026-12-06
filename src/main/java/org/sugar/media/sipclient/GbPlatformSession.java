@@ -40,6 +40,14 @@ public class GbPlatformSession {
     /** 正在注销：区分注销 200 OK 与注册 200 OK，避免被误判为注册成功 */
     private boolean unregistering;
 
+    /**
+     * 最近一次发起 REGISTER 的时间（ms），用于自动重连节流。
+     * 与 lastRegisterTime（成功时间）区分：请求发出后 401/200 是异步返回，
+     * 必须等一段时间再重试，否则会重复发 REGISTER 造成注册风暴。
+     * reset() 不会清空该字段，保证重连间隔连续。
+     */
+    private long lastRegisterAttemptTime;
+
     public long nextKeepaliveSn() {
         return ++keepaliveSn;
     }

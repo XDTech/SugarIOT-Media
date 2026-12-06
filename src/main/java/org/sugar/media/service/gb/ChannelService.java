@@ -2,11 +2,11 @@ package org.sugar.media.service.gb;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.convert.Convert;
-import cn.hutool.core.lang.Console;
 import cn.hutool.core.thread.ThreadUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
@@ -21,6 +21,7 @@ import org.sugar.media.beans.ResponseBean;
 import org.sugar.media.beans.gb.ChannelBean;
 import org.sugar.media.beans.gb.DeviceBean;
 import org.sugar.media.beans.gb.SsrcInfoBean;
+import org.sugar.media.beans.hooks.zlm.StreamInfoBean;
 import org.sugar.media.enums.NetworkEnum;
 import org.sugar.media.enums.StatusEnum;
 import org.sugar.media.model.gb.DeviceChannelModel;
@@ -29,6 +30,7 @@ import org.sugar.media.model.node.NodeModel;
 import org.sugar.media.repository.gb.ChannelRepo;
 import org.sugar.media.repository.gb.DeviceRepo;
 import org.sugar.media.service.LoadBalanceService;
+import org.sugar.media.service.media.ZlmApiService;
 import org.sugar.media.service.node.NodeService;
 import org.sugar.media.sipserver.manager.SipCacheService;
 import org.sugar.media.sipserver.manager.SsrcManager;
@@ -43,9 +45,13 @@ import java.util.*;
  * Description:
  */
 
+@Slf4j
 @Service
 public class ChannelService {
 
+    /** 页面点播时等待 RTP 流真正到达 ZLM 的最大次数与间隔（约 15 秒） */
+    private static final int INVITE_WAIT_STREAM_TIMES = 30;
+    private static final long INVITE_WAIT_STREAM_INTERVAL_MS = 500;
 
     @Resource
     private ChannelRepo channelRepo;
@@ -67,6 +73,9 @@ public class ChannelService {
 
     @Resource
     private LoadBalanceService loadBalanceService;
+
+    @Resource
+    private ZlmApiService zlmApiService;
 
 
     public List<DeviceChannelModel> getDeviceChannelList(Long deviceId) {
@@ -280,8 +289,19 @@ public class ChannelService {
     }
 
 
-    // 发送invite 生成播放地址
+    // 发送invite 生成播放地址（后台自动点流/录像等入口使用，不等待流就绪）
     public Map<String, List<String>> inviteChannel(DeviceChannelModel channel) {
+        return this.inviteChannel(channel, false);
+    }
+
+    /**
+     * 发送 INVITE 生成播放地址。
+     *
+     * @param waitStreamReady 页面点播时传 true。RTP 是异步建立的（尤其对端是级联点播时
+     *                        还要先重新点摄像头），必须等流真正到达 ZLM 再返回播放地址，
+     *                        否则播放器第一次打开会拿不到流，第二次才正常。
+     */
+    public Map<String, List<String>> inviteChannel(DeviceChannelModel channel, boolean waitStreamReady) {
 
         if (channel.getStatus().equals(StatusEnum.offline)) {
             return null;
@@ -294,17 +314,21 @@ public class ChannelService {
             return null;
         }
 
+        String stream = this.genGBStream(device.get().getDeviceId(), channel.getChannelCode());
 
         //
         SsrcInfoBean ssrcByCode = this.ssrcManager.getSsrcByCode(channel.getChannelCode());
 
         if (ObjectUtil.isNotEmpty(ssrcByCode)) {
-            Console.log("该设备存在ssrc:{}", ssrcByCode);
+            log.debug("[国标点播] 复用已有 SSRC 会话: {}", ssrcByCode);
 
             Optional<NodeModel> node = this.nodeService.getNode(ssrcByCode.getNodeId());
 
             if (node.isPresent()) {
-                return this.genAddr(node.get(), StrUtil.format("{}_{}", device.get().getDeviceId(), channel.getChannelCode()));
+                if (waitStreamReady) {
+                    this.waitStreamReady(node.get(), stream);
+                }
+                return this.genAddr(node.get(), stream);
             }
         }
 
@@ -341,13 +365,50 @@ public class ChannelService {
         ssrcInfoBean.setEnablePull(device.get().isEnablePull());
         ssrcInfoBean.setEnableMp4(device.get().isEnableMp4());
         ssrcInfoBean.setAutoClose(device.get().getAutoClose());
-        Console.log("devicebnean:{}",deviceBean);
+        log.debug("[国标点播] 新建点流会话: device={}, channelCode={}, nodeId={}",
+                device.get().getDeviceId(), channel.getChannelCode(), node.getId());
 
         String playSsrc = this.ssrcManager.createPlaySsrc(ssrcInfoBean);
         ssrcInfoBean.setSsrc(playSsrc);
 
+        // INVITE 发出后 RTP 是异步到达的，sendInvite 只是「已下发」，
+        // 不代表对端已经把流送到 ZLM，这一点在级联点播（对端还要再点摄像头）时尤其明显。
+        log.info("[国标点播] 发出摄像头 INVITE: deviceId={}, channelCode={}, ssrc={}, nodeId={}, target={}:{}",
+                device.get().getDeviceId(), channel.getChannelCode(), playSsrc, node.getId(),
+                deviceBean.getNodeHost(), deviceBean.getNodePort());
         this.sipRequestSender.sendInvite(deviceBean, channelBean, playSsrc);
 
-        return this.genAddr(node, this.genGBStream(device.get().getDeviceId(), channel.getChannelCode()));
+        if (waitStreamReady) {
+            this.waitStreamReady(node, stream);
+        }
+        return this.genAddr(node, stream);
+    }
+
+    /**
+     * 有界等待 RTP 流真正出现在 ZLM 上，避免「播放器拿到播放地址但流还没到」。
+     *
+     * <p>历史上页面第一次点播经常无画面、第二次才有：第一次发完 INVITE 就立即返回
+     * rtp/{deviceId}_{channelCode} 播放地址，此时下级/摄像头还在异步点流；
+     * 第二次由于 SSRC 会话已存在，不再发 INVITE，而 RTP 已经通了，所以正常。
+     * 这里只对页面点播入口启用等待（约 15 秒上限），后台自动点流/录像入口保持原行为。</p>
+     */
+    private void waitStreamReady(NodeModel node, String stream) {
+        for (int i = 0; i < INVITE_WAIT_STREAM_TIMES; i++) {
+            try {
+                List<StreamInfoBean> media = this.zlmApiService.getMediaList("rtmp", "rtp", stream, node);
+                if (media != null && !media.isEmpty()) {
+                    log.info("[国标点播] RTP 流已就绪: nodeId={}, app=rtp, stream={}", node.getId(), stream);
+                    return;
+                }
+                Thread.sleep(INVITE_WAIT_STREAM_INTERVAL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception e) {
+                log.debug("[国标点播] 查询 RTP 流状态失败，继续等待: {}", e.getMessage());
+            }
+        }
+        log.warn("[国标点播] 等待 RTP 流超时（{}ms）: nodeId={}, stream={}，仍返回播放地址由播放器重试",
+                INVITE_WAIT_STREAM_TIMES * INVITE_WAIT_STREAM_INTERVAL_MS, node.getId(), stream);
     }
 }

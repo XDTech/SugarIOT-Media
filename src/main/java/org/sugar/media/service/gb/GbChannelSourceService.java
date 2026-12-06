@@ -94,14 +94,8 @@ public class GbChannelSourceService {
         if (infos == null || infos.isEmpty()) {
             return;
         }
-        // GB 通道状态在业务表已有；Proxy 用 streamProxyInfo；Live 用媒体列表
+        // GB 通道状态在业务表已有（目录上报的 status），不参与 ZLM 流匹配
         List<StreamInfoBean> mediaList = zlmNodeService.getMediaListAll();
-        Map<String, StreamInfoBean> mediaMap = mediaList.stream()
-                .collect(Collectors.toMap(
-                        s -> StrUtil.format("{}{}{}", s.getApp(), s.getStream(), s.getNodeId()),
-                        Function.identity(),
-                        (a, b) -> a
-                ));
 
         for (GbChannelSourceInfo info : infos) {
             if (info.getSourceType() == GbChannelSourceTypeEnum.GB) {
@@ -110,10 +104,16 @@ public class GbChannelSourceService {
             }
             if (info.getSourceType() == GbChannelSourceTypeEnum.PROXY
                     || info.getSourceType() == GbChannelSourceTypeEnum.LIVE) {
-                // Proxy / Live 均以媒体服务器上是否存在 app+stream+nodeId 对应的流为准
-                StreamInfoBean bean = mediaMap.get(StrUtil.format("{}{}{}",
-                        info.getApp(), info.getStream(), info.getNodeId()));
-                info.setOnlineStatus(bean != null ? "ONLINE" : "OFFLINE");
+                // Proxy / Live：媒体服务器上存在同一路流即判在线。
+                // 按 app+stream 独立字段比对，nodeId 任一侧为空时忽略节点约束，避免
+                // 旧数据 nodeId 为 null 时拼接 key 变成 "appstreamnull" 永远匹配不上。
+                boolean online = mediaList.stream().anyMatch(s ->
+                        StrUtil.equals(s.getApp(), info.getApp())
+                                && StrUtil.equals(s.getStream(), info.getStream())
+                                && (info.getNodeId() == null || s.getNodeId() == null
+                                    || java.util.Objects.equals(s.getNodeId(), info.getNodeId()))
+                );
+                info.setOnlineStatus(online ? "ONLINE" : "OFFLINE");
             }
         }
     }

@@ -236,13 +236,16 @@ public class GbPlatformChannelService {
                     result.addFail(type, item.getSourceId(), name, "缺少上级通道国标编号，请手动填写");
                     continue;
                 }
-                // 4. 编号唯一（DELETING 的待删记录不占用编号）
-                Optional<GbPlatformChannelModel> codeExists =
-                        gbPlatformChannelRepo.findByTenantIdAndPlatformIdAndChannelCode(
-                                tenantId, platformId, code);
-                if (codeExists.isPresent()
-                        && codeExists.get().getPushStatus() != GbPushStatusEnum.DELETING) {
-                    result.addFail(type, item.getSourceId(), name, "上级通道编号已存在：" + code);
+                // 4. 编号唯一：同一上级平台下跨租户也不能重复。
+                //    INVITE 只带 channelCode，不带租户上下文；若两个租户把同一个
+                //    编号共享给同一上级，下级收到点播时无法判断该路由到哪条共享记录，
+                //    因此必须在共享入口就拦住。DELETING 的待删记录不占用编号。
+                List<GbPlatformChannelModel> codeExists =
+                        gbPlatformChannelRepo.findByPlatformIdAndChannelCode(platformId, code);
+                if (codeExists.stream()
+                        .anyMatch(s -> s.getPushStatus() != GbPushStatusEnum.DELETING)) {
+                    result.addFail(type, item.getSourceId(), name,
+                            "上级通道编号已被占用（同一上级平台下不允许重复）：" + code);
                     continue;
                 }
                 model.setChannelCode(code);
@@ -416,11 +419,17 @@ public class GbPlatformChannelService {
         String newCode = StrUtil.isNotBlank(update.getChannelCode()) ? update.getChannelCode() : oldCode;
 
         if (!oldCode.equals(newCode)) {
-            Optional<GbPlatformChannelModel> codeExists =
-                    gbPlatformChannelRepo.findByTenantIdAndPlatformIdAndChannelCode(
-                            tenantId, model.getPlatformId(), newCode);
-            if (codeExists.isPresent() && !codeExists.get().getId().equals(model.getId())) {
-                throw new IllegalArgumentException("上级通道编号已存在：" + newCode);
+            // 与新增共享保持一致：同一上级平台下跨租户编号唯一。
+            // 编辑只能改自己这条记录，所以排除当前记录自身；
+            // DELETING（已取消待补发删除）的记录不占用编号。
+            List<GbPlatformChannelModel> codeExists =
+                    gbPlatformChannelRepo.findByPlatformIdAndChannelCode(model.getPlatformId(), newCode);
+            boolean occupied = codeExists.stream()
+                    .anyMatch(s -> !s.getId().equals(model.getId())
+                            && s.getPushStatus() != GbPushStatusEnum.DELETING);
+            if (occupied) {
+                throw new IllegalArgumentException(
+                        "上级通道编号已被占用（同一上级平台下不允许重复）：" + newCode);
             }
         }
 
