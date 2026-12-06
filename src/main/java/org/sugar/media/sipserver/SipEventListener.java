@@ -1,19 +1,30 @@
 package org.sugar.media.sipserver;
 
 import cn.hutool.core.lang.Console;
+import cn.hutool.core.util.ObjectUtil;
 import gov.nist.javax.sip.RequestEventExt;
 import gov.nist.javax.sip.ResponseEventExt;
+import gov.nist.javax.sip.header.WWWAuthenticate;
 import gov.nist.javax.sip.message.SIPMessage;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.sugar.media.sipclient.GbPlatformManager;
+import org.sugar.media.sipclient.GbPlatformRegister;
+import org.sugar.media.sipclient.GbPlatformSession;
 import org.sugar.media.sipserver.response.ProcessInviteResponse;
 import org.sugar.media.sipserver.sender.SipRequestSender;
 import org.sugar.media.sipserver.sender.SipSenderService;
 import org.sugar.media.sipserver.strategy.signal.SipSignalProcessor;
+import org.sugar.media.sipserver.utils.SipUtils;
 
 import javax.sip.*;
 import javax.sip.header.CSeqHeader;
+import javax.sip.header.CallIdHeader;
+import javax.sip.header.Header;
+import javax.sip.header.WWWAuthenticateHeader;
+import javax.sip.message.Request;
 import javax.sip.message.Response;
 
 /**
@@ -30,7 +41,8 @@ import javax.sip.message.Response;
 @Component
 public class SipEventListener implements SipListener {
 
-
+    @Autowired
+    private SipUtils sipUtils;
     /**
      * 策略模式
      */
@@ -43,6 +55,12 @@ public class SipEventListener implements SipListener {
 
     @Resource
     private SipRequestSender sipRequestSender;
+
+    @Resource
+    private GbPlatformManager gbPlatformManager;
+
+    @Resource
+    private GbPlatformRegister gbPlatformRegister;
 
 
     @Resource
@@ -75,7 +93,7 @@ public class SipEventListener implements SipListener {
 
 
     /**
-     * 收到设备的响应
+     * 收到服务的响应
      *
      * @param responseEvent -
      *                      the responseEvent fired from the SipProvider to the
@@ -84,7 +102,7 @@ public class SipEventListener implements SipListener {
     @Override
     public void processResponse(ResponseEvent responseEvent) {
         try {
-            log.info("收到摄像机服务响应");
+            log.info("对方返回的响应");
             Response response = responseEvent.getResponse();
             int status = response.getStatusCode();
             // Success
@@ -94,10 +112,54 @@ public class SipEventListener implements SipListener {
                 log.info("response method:" + method);
                 if (method.equals("INVITE")) {
                     // 回复ack
-
                     this.processInviteResponse.ProcessEvent(responseEvent);
 
+                }
+                
+                // 处理注册消息
+                if (method.equals(Request.REGISTER)) {
+                    // 回复带auth的register
 
+                    CallIdHeader callIdHeader = (CallIdHeader) response.getHeader(CallIdHeader.NAME);
+
+                    if (callIdHeader == null) {
+                        return;
+                    }
+
+                    String callId = callIdHeader.getCallId();
+
+
+                    // 根据 Call-ID 找到对应平台
+                    GbPlatformSession session = gbPlatformManager.getSessionByCallId(callId);
+
+                    if (session == null) {
+
+                        log.warn("找不到 REGISTER 对应 Session: callId={}", callId);
+
+                        return;
+                    }
+                    Header header = response.getHeader(WWWAuthenticateHeader.NAME);
+
+                    if (header == null) {
+                        log.info("注册成功");
+                        session.setRegistered(true);
+                        return;
+                    }
+
+                    WWWAuthenticateHeader authHeader = (WWWAuthenticateHeader) header;
+
+                    String realm = authHeader.getRealm();
+                    String nonce = authHeader.getNonce();
+
+                    log.info("realm = {}", realm);
+                    log.info("nonce = {}", nonce);
+
+                    session.setRealm(realm);
+                    session.setNonce(nonce);
+                    log.info("收到 REGISTER 401: platform={}, callId={}", session.getPlatform().getPlatformId(), callId);
+
+
+                    this.gbPlatformRegister.registerWithAuth(session);
 
                 }
 

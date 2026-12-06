@@ -37,6 +37,7 @@ public class SipCmdProcessor {
     }
 
     public void processCmdType(String cmdType, RequestEventExt evtExt) {
+        Console.log("type{}",cmdType);
 
         SipCmdHandler handler = handlers.get(cmdType);
 

@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  * Author：Tobin
  * Description:
  */
-// 定义一个用于标识 SIP 信令处理器的注解
+// 定义一个用于标识 SIP 信令处理器的注解,信息回调使用
 @Target(ElementType.TYPE) // 仅用于类级别
 @Retention(RetentionPolicy.RUNTIME) // 在运行时可访问
 public @interface SipCmdType {

@@ -92,8 +92,32 @@ public class SipUtils {
 
         if (ObjectUtil.isNotEmpty(Catalog)) return Convert.toStr(Catalog);
 
+
         return cmdType;
     }
+
+
+    // 平台作为客户端收到的cmd
+    public String getClientCmdType(String xmlContent) {
+
+
+        Document document = XmlUtil.parseXml(xmlContent);
+
+        String cmdType = "";
+
+
+        // 查询消息 [DeviceInfo、Catalog、DeviceStatus 等]
+        Object query = XmlUtil.getByXPath("//Query/CmdType", document, XPathConstants.STRING);
+
+        if (ObjectUtil.isNotEmpty(query)) {
+            return Convert.toStr(query);
+        }
+
+        return cmdType;
+    }
+
+
+
 
     public DeviceModel getDeviceInfo(String xmlContent, DeviceModel deviceModel) {
 

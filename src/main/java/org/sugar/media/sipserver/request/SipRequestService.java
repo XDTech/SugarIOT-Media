@@ -50,7 +50,7 @@ public class SipRequestService {
 
 
     private final String catalogTemplate = """
-            <?xml version="1.0"?>
+            <?xml version="1.0" encoding="GB2312"?>
             <Query>
                 <CmdType>Catalog</CmdType>
                 <SN>{}</SN>
@@ -59,7 +59,7 @@ public class SipRequestService {
             """;
 
     private final String ptzTemplate = """
-            <?xml version="1.0"?>
+            <?xml version="1.0" encoding="GB2312"?>
             <Control>
                  <CmdType>DeviceControl</CmdType>
                   <SN>{}</SN>
@@ -81,7 +81,7 @@ public class SipRequestService {
 
 
         String xmlContent = """
-                <?xml version="1.0" ?>
+                <?xml version="1.0" encoding="GB2312"?>
                 <Query>
                     <CmdType>DeviceInfo</CmdType>
                     <SN>{}</SN>
@@ -199,6 +199,7 @@ public class SipRequestService {
             SubjectHeader subjectHeader = SipFactory.getInstance().createHeaderFactory().createSubjectHeader(subject);
             request.addHeader(subjectHeader);
 
+            Console.log("nodedevice:{}",device.toString());
             String sdp = StrUtil.format("""
                     v=0
                     o={} 0 0 IN IP4 {}

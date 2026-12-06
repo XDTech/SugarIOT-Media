@@ -252,6 +252,7 @@ public class ChannelService {
         NodeModel node = this.loadBalanceService.executeBalance();
 
 
+
         if (ObjectUtil.isEmpty(node)) return null;
 
         DeviceBean deviceBean = new DeviceBean();
@@ -263,8 +264,9 @@ public class ChannelService {
         BeanUtil.copyProperties(channel, channelBean);
 
 
-        deviceBean.setNodeHost(device.get().getNetType().equals(NetworkEnum.private_net) ? node.getIp() : node.getRemoteIp());
-        deviceBean.setNodePort(device.get().getNetType().equals(NetworkEnum.private_net) ? node.getRtpPort() : node.getRemoteRtpPort());
+
+        deviceBean.setNodeHost(device.get().getNetType() == NetworkEnum.private_net ? node.getIp() : node.getRemoteIp());
+        deviceBean.setNodePort(device.get().getNetType() == NetworkEnum.private_net ? node.getRtpPort() : node.getRemoteRtpPort());
         deviceBean.setNodeId(node.getId());
 
         SsrcInfoBean ssrcInfoBean = new SsrcInfoBean();
@@ -280,6 +282,7 @@ public class ChannelService {
         ssrcInfoBean.setEnablePull(device.get().isEnablePull());
         ssrcInfoBean.setEnableMp4(device.get().isEnableMp4());
         ssrcInfoBean.setAutoClose(device.get().getAutoClose());
+        Console.log("devicebnean:{}",deviceBean);
 
         String playSsrc = this.ssrcManager.createPlaySsrc(ssrcInfoBean);
         ssrcInfoBean.setSsrc(playSsrc);
