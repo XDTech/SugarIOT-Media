@@ -111,10 +111,24 @@ public class ChannelController {
 
 
     @GetMapping("/page/list")
-    public ResponseEntity<?> getChannelPageList(@RequestParam Integer pi, @RequestParam Integer ps, @RequestParam(required = false) String name) {
+    public ResponseEntity<?> getChannelPageList(
+            @RequestParam Integer pi,
+            @RequestParam Integer ps,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String channelCode,
+            @RequestParam(required = false) String deviceName,
+            @RequestParam(required = false) String deviceCode,
+            @RequestParam(required = false) String manufacturer,
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String ptzType,
+            @RequestParam(required = false) String enablePull,
+            @RequestParam(required = false) String synced) {
 
 
-        Page<DeviceChannelModel> channelPageList = this.channelService.getChannelPageList(pi, ps, name, this.userSecurity.getCurrentTenantId());
+        Page<DeviceChannelModel> channelPageList = this.channelService.getChannelPageList(pi, ps, name,
+                channelCode, deviceName, deviceCode, manufacturer, model,
+                status, ptzType, enablePull, synced, this.userSecurity.getCurrentTenantId());
 
 
         List<DeviceModel> deviceList = this.deviceService.getDeviceList(this.userSecurity.getCurrentTenantId());

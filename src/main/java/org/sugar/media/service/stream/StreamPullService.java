@@ -239,29 +239,60 @@ public class StreamPullService {
 
     // 分页查询
     public Page<StreamPullModel> getMStreamPullPageList(Integer pi, Integer ps, String name, Long tenantId) {
-        // Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
-        PageRequest pageRequest = PageRequest.of(pi - 1, ps);
-        Specification<StreamPullModel> specification = (Root<StreamPullModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
+        return getMStreamPullPageList(pi, ps, name, null, null, null,
+                null, null, null, null, null, tenantId);
+    }
 
-            // 用于暂时存放查询条件的集合
+    /**
+     * 拉流代理分页查询（多维筛选）。status 为运行时数据，由 Controller 层内存过滤。
+     */
+    public Page<StreamPullModel> getMStreamPullPageList(
+            Integer pi, Integer ps, String name, String app, String stream,
+            String playerType, String enablePull, String enableAudio,
+            String enableMp4, String enableHls, String autoClose, Long tenantId) {
+        PageRequest pageRequest = PageRequest.of(Math.max(pi - 1, 0), ps);
+        Specification<StreamPullModel> specification = (Root<StreamPullModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
             List<Predicate> predicatesList = new ArrayList<>();
 
             if (!StrUtil.isEmpty(name)) {
                 predicatesList.add(cb.like(root.get("name"), "%" + name + "%"));
             }
+            if (!StrUtil.isEmpty(app)) {
+                predicatesList.add(cb.like(root.get("app"), "%" + app + "%"));
+            }
+            if (!StrUtil.isEmpty(stream)) {
+                predicatesList.add(cb.like(root.get("stream"), "%" + stream + "%"));
+            }
             if (tenantId != null) {
                 predicatesList.add(cb.equal(root.get("tenantId"), tenantId));
             }
-            // --------------------------------------------
-            // 模糊查询
-            /**
-             if (!StrUtil.isEmpty(username)) {
-             predicatesList.add(cb.like(root.get("username"), "%" + username + "%"));
-             }
-             if (!StrUtil.isEmpty(status)) {
-             predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
-             }
-             **/
+            if (!StrUtil.isEmpty(playerType)) {
+                try {
+                    predicatesList.add(cb.equal(root.get("playerType"), PlayerTypeEnum.valueOf(playerType)));
+                } catch (IllegalArgumentException ignored) {
+                    // 非法枚举值忽略
+                }
+            }
+            if (!StrUtil.isEmpty(autoClose)) {
+                try {
+                    predicatesList.add(cb.equal(root.get("autoClose"), org.sugar.media.enums.AutoCloseEnum.valueOf(autoClose)));
+                } catch (IllegalArgumentException ignored) {
+                    // 非法枚举值忽略
+                }
+            }
+            if (!StrUtil.isEmpty(enablePull)) {
+                predicatesList.add(cb.equal(root.get("enablePull"), Boolean.valueOf(enablePull)));
+            }
+            if (!StrUtil.isEmpty(enableAudio)) {
+                predicatesList.add(cb.equal(root.get("enableAudio"), Boolean.valueOf(enableAudio)));
+            }
+            if (!StrUtil.isEmpty(enableMp4)) {
+                predicatesList.add(cb.equal(root.get("enableMp4"), Boolean.valueOf(enableMp4)));
+            }
+            if (!StrUtil.isEmpty(enableHls)) {
+                predicatesList.add(cb.equal(root.get("enableHls"), Boolean.valueOf(enableHls)));
+            }
+
             Predicate[] p = new Predicate[predicatesList.size()];
             query.where(predicatesList.toArray(p));
             query.orderBy(cb.desc(root.get("createdAt")));

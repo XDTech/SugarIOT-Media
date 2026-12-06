@@ -77,13 +77,29 @@ public class StreamPullController {
      * @return 查询结果
      */
     @GetMapping("/page/list")
-    public ResponseEntity<?> getMStreamPullPageList(@RequestParam Integer pi, @RequestParam Integer ps, @RequestParam(required = false) String name) {
+    public ResponseEntity<?> getMStreamPullPageList(
+            @RequestParam Integer pi,
+            @RequestParam Integer ps,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String app,
+            @RequestParam(required = false) String stream,
+            @RequestParam(required = false) String playerType,
+            @RequestParam(required = false) String enablePull,
+            @RequestParam(required = false) String enableAudio,
+            @RequestParam(required = false) String enableMp4,
+            @RequestParam(required = false) String enableHls,
+            @RequestParam(required = false) String autoClose,
+            @RequestParam(required = false) String status) {
 
-
-        Page<StreamPullModel> mStreamPullList = this.mStreamPullService.getMStreamPullPageList(pi, ps, name, this.userSecurity.getCurrentTenantId());
+        // status 为运行时状态，先用大分页取候选再内存过滤后手工分页
+        boolean needMemoryFilter = org.springframework.util.StringUtils.hasText(status);
+        Page<StreamPullModel> mStreamPullList = this.mStreamPullService.getMStreamPullPageList(
+                needMemoryFilter ? 1 : pi,
+                needMemoryFilter ? Integer.MAX_VALUE : ps,
+                name, app, stream, playerType, enablePull, enableAudio,
+                enableMp4, enableHls, autoClose, this.userSecurity.getCurrentTenantId());
 
         List<StreamPullBean> streamPullBeans = BeanConverterUtil.convertList(mStreamPullList.getContent(), StreamPullBean.class);
-
 
         streamPullBeans = streamPullBeans.stream().peek((streamPullBean -> {
             streamPullBean.setStatus("1");
@@ -102,10 +118,22 @@ public class StreamPullController {
                 });
             }
 
-        })).collect(Collectors.toList());
+        })).filter(bean -> !needMemoryFilter || status.equalsIgnoreCase(bean.getStatus()))
+                .collect(Collectors.toList());
 
+        long total;
+        List<StreamPullBean> pageBeans;
+        if (needMemoryFilter) {
+            total = streamPullBeans.size();
+            int from = Math.max((pi - 1) * ps, 0);
+            int to = Math.min(from + ps, streamPullBeans.size());
+            pageBeans = from >= streamPullBeans.size() ? List.of() : streamPullBeans.subList(from, to);
+        } else {
+            total = mStreamPullList.getTotalElements();
+            pageBeans = streamPullBeans;
+        }
 
-        return ResponseEntity.ok(ResponseBean.success(mStreamPullList.getTotalElements(), streamPullBeans));
+        return ResponseEntity.ok(ResponseBean.success(total, pageBeans));
 
 
     }

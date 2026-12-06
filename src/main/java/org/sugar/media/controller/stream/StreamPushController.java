@@ -68,44 +68,62 @@ public class StreamPushController {
 
 
     @GetMapping("/page/list")
-    public ResponseEntity<?> getMStreamPushPageList(@RequestParam Integer pi, @RequestParam Integer ps, @RequestParam(required = false) String name) {
+    public ResponseEntity<?> getMStreamPushPageList(
+            @RequestParam Integer pi,
+            @RequestParam Integer ps,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String app,
+            @RequestParam(required = false) String stream,
+            @RequestParam(required = false) String types,
+            @RequestParam(required = false) String schema,
+            @RequestParam(required = false) String originTypeStr,
+            @RequestParam(required = false) String status) {
 
-
-        Page<StreamPushModel> mStreamPushList = this.streamPushService.getMStreamPushPageList(pi, ps, name, this.userSecurity.getCurrentTenantId());
+        // status 为运行时状态，先用大分页取候选再内存过滤后手工分页
+        boolean needMemoryFilter = org.springframework.util.StringUtils.hasText(status);
+        Page<StreamPushModel> mStreamPushList = this.streamPushService.getMStreamPushPageList(
+                needMemoryFilter ? 1 : pi,
+                needMemoryFilter ? Integer.MAX_VALUE : ps,
+                name, app, stream, types, schema, originTypeStr, this.userSecurity.getCurrentTenantId());
 
         List<StreamPushBean> streamPushBeans = BeanConverterUtil.convertList(mStreamPushList.getContent(), StreamPushBean.class);
 
         List<StreamInfoBean> mediaListAll = this.zlmNodeService.getMediaListAll();
 
-
         streamPushBeans = streamPushBeans.stream().peek((streamPushBean -> {
-
-
             streamPushBean.setStatus(StatusEnum.offline);
-
-            if (streamPushBean.getTypes().equals(AppEnum.rtp)) {
+            if (streamPushBean.getTypes() != null && streamPushBean.getTypes().equals(AppEnum.rtp)) {
                 streamPushBean.setSecret(this.streamService.getStreamCode(streamPushBean.getRelevanceId(), AppEnum.rtp.toString()));
             }
-
-            if (streamPushBean.getTypes().equals(AppEnum.live)) {
+            if (streamPushBean.getTypes() != null && streamPushBean.getTypes().equals(AppEnum.live)) {
                 streamPushBean.setSecret(this.streamService.getStreamCode(streamPushBean.getId(), AppEnum.live.toString()));
             }
-
             Optional<StreamInfoBean> streamInfo = mediaListAll.stream().filter(s -> s.getApp().equals(streamPushBean.getApp())).filter(s -> s.getStream().equals(streamPushBean.getStream())).filter(s -> s.getNodeId().equals(streamPushBean.getNodeId())).findFirst();
-
             if (streamInfo.isPresent()) {
                 streamPushBean.setStatus(StatusEnum.online);
                 streamPushBean.setTotalReaderCount(streamInfo.get().getTotalReaderCount());
                 streamPushBean.setAliveSecond(streamInfo.get().getAliveSecond());
                 streamPushBean.setBytesSpeed(this.monitorNetworkService.formatByte(streamInfo.get().getBytesSpeed()));
-
             }
+        })).filter(bean -> {
+            if (!needMemoryFilter) return true;
+            String beanStatus = bean.getStatus() == StatusEnum.online ? "online" : "offline";
+            return status.equalsIgnoreCase(beanStatus);
+        }).toList();
 
+        long total;
+        List<StreamPushBean> pageBeans;
+        if (needMemoryFilter) {
+            total = streamPushBeans.size();
+            int from = Math.max((pi - 1) * ps, 0);
+            int to = Math.min(from + ps, streamPushBeans.size());
+            pageBeans = from >= streamPushBeans.size() ? List.of() : streamPushBeans.subList(from, to);
+        } else {
+            total = mStreamPushList.getTotalElements();
+            pageBeans = streamPushBeans;
+        }
 
-        })).toList();
-
-
-        return ResponseEntity.ok(ResponseBean.success(mStreamPushList.getTotalElements(), streamPushBeans));
+        return ResponseEntity.ok(ResponseBean.success(total, pageBeans));
 
 
     }

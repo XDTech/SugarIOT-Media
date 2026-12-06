@@ -128,29 +128,88 @@ public class ChannelService {
     }
 
     public Page<DeviceChannelModel> getChannelPageList(Integer pi, Integer ps, String name, Long tenantId) {
-        // Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
-        PageRequest pageRequest = PageRequest.of(pi - 1, ps);
-        Specification<DeviceChannelModel> specification = (Root<DeviceChannelModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
+        return getChannelPageList(pi, ps, name, null, null, null, null,
+                null, null, null, null, null, tenantId);
+    }
 
-            // 用于暂时存放查询条件的集合
+    /**
+     * 通道分页查询（多维筛选）。
+     * deviceName / deviceCode 属于关联设备字段，先按条件查设备得到 deviceId 集合再下推过滤。
+     */
+    public Page<DeviceChannelModel> getChannelPageList(
+            Integer pi, Integer ps, String name, String channelCode,
+            String deviceName, String deviceCode, String manufacturer, String model,
+            String status, String ptzType, String enablePull, String synced, Long tenantId) {
+        PageRequest pageRequest = PageRequest.of(Math.max(pi - 1, 0), ps);
+
+        // 关联设备筛选：先收集符合条件的设备主键
+        final Set<Long> deviceIds;
+        boolean needDeviceFilter = !StrUtil.isEmpty(deviceName) || !StrUtil.isEmpty(deviceCode);
+        if (needDeviceFilter) {
+            List<DeviceModel> devices = this.deviceRepo.findAllByTenantId(tenantId);
+            deviceIds = devices.stream()
+                    .filter(d -> StrUtil.isEmpty(deviceName)
+                            || (StrUtil.isNotEmpty(d.getName()) && d.getName().contains(deviceName))
+                            || (StrUtil.isNotEmpty(d.getDeviceName()) && d.getDeviceName().contains(deviceName)))
+                    .filter(d -> StrUtil.isEmpty(deviceCode)
+                            || (StrUtil.isNotEmpty(d.getDeviceId()) && d.getDeviceId().contains(deviceCode)))
+                    .map(DeviceModel::getId)
+                    .collect(java.util.stream.Collectors.toSet());
+        } else {
+            deviceIds = null;
+        }
+
+        Specification<DeviceChannelModel> specification = (Root<DeviceChannelModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
             List<Predicate> predicatesList = new ArrayList<>();
 
             if (!StrUtil.isEmpty(name)) {
                 predicatesList.add(cb.like(root.get("channelName"), "%" + name + "%"));
             }
+            if (!StrUtil.isEmpty(channelCode)) {
+                predicatesList.add(cb.like(root.get("channelCode"), "%" + channelCode + "%"));
+            }
+            if (!StrUtil.isEmpty(manufacturer)) {
+                predicatesList.add(cb.like(root.get("manufacturer"), "%" + manufacturer + "%"));
+            }
+            if (!StrUtil.isEmpty(model)) {
+                predicatesList.add(cb.like(root.get("model"), "%" + model + "%"));
+            }
             if (tenantId != null) {
                 predicatesList.add(cb.equal(root.get("tenantId"), tenantId));
             }
-            // --------------------------------------------
-            // 模糊查询
-            /**
-             if (!StrUtil.isEmpty(username)) {
-             predicatesList.add(cb.like(root.get("username"), "%" + username + "%"));
-             }
-             if (!StrUtil.isEmpty(status)) {
-             predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
-             }
-             **/
+            if (needDeviceFilter) {
+                // 空集合直接构造永假条件，避免 in () 语法错误
+                if (deviceIds.isEmpty()) {
+                    predicatesList.add(cb.disjunction());
+                } else {
+                    predicatesList.add(root.get("deviceId").in(deviceIds));
+                }
+            }
+            if (!StrUtil.isEmpty(status)) {
+                try {
+                    predicatesList.add(cb.equal(root.get("status"), StatusEnum.valueOf(status)));
+                } catch (IllegalArgumentException ignored) {
+                    // 非法状态值忽略
+                }
+            }
+            if (!StrUtil.isEmpty(ptzType)) {
+                try {
+                    predicatesList.add(cb.equal(root.get("ptzType"), Integer.valueOf(ptzType)));
+                } catch (NumberFormatException ignored) {
+                    // 非法数值忽略
+                }
+            }
+            if (!StrUtil.isEmpty(enablePull)) {
+                predicatesList.add(cb.equal(root.get("enablePull"), Boolean.valueOf(enablePull)));
+            }
+            if (!StrUtil.isEmpty(synced)) {
+                if (Boolean.TRUE.equals(Boolean.valueOf(synced))) {
+                    predicatesList.add(cb.isNotNull(root.get("syncTime")));
+                } else {
+                    predicatesList.add(cb.isNull(root.get("syncTime")));
+                }
+            }
+
             Predicate[] p = new Predicate[predicatesList.size()];
             query.where(predicatesList.toArray(p));
             query.orderBy(cb.desc(root.get("createdAt")));

@@ -116,29 +116,46 @@ public class StreamPushService {
 
 
     public Page<StreamPushModel> getMStreamPushPageList(Integer pi, Integer ps, String name, Long tenantId) {
-        // Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
-        PageRequest pageRequest = PageRequest.of(pi - 1, ps);
-        Specification<StreamPushModel> specification = (Root<StreamPushModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
+        return getMStreamPushPageList(pi, ps, name, null, null, null,
+                null, null, tenantId);
+    }
 
-            // 用于暂时存放查询条件的集合
+    /**
+     * 推流代理分页查询（多维筛选）。status 为运行时数据，由 Controller 层内存过滤。
+     */
+    public Page<StreamPushModel> getMStreamPushPageList(
+            Integer pi, Integer ps, String name, String app, String stream,
+            String types, String schema, String originTypeStr, Long tenantId) {
+        PageRequest pageRequest = PageRequest.of(Math.max(pi - 1, 0), ps);
+        Specification<StreamPushModel> specification = (Root<StreamPushModel> root, CriteriaQuery<?> query, CriteriaBuilder cb) -> {
             List<Predicate> predicatesList = new ArrayList<>();
 
             if (!StrUtil.isEmpty(name)) {
                 predicatesList.add(cb.like(root.get("name"), "%" + name + "%"));
             }
+            if (!StrUtil.isEmpty(app)) {
+                predicatesList.add(cb.like(root.get("app"), "%" + app + "%"));
+            }
+            if (!StrUtil.isEmpty(stream)) {
+                predicatesList.add(cb.like(root.get("stream"), "%" + stream + "%"));
+            }
+            if (!StrUtil.isEmpty(schema)) {
+                predicatesList.add(cb.like(root.get("schema"), "%" + schema + "%"));
+            }
+            if (!StrUtil.isEmpty(originTypeStr)) {
+                predicatesList.add(cb.like(root.get("originTypeStr"), "%" + originTypeStr + "%"));
+            }
             if (tenantId != null) {
                 predicatesList.add(cb.equal(root.get("tenantId"), tenantId));
             }
-            // --------------------------------------------
-            // 模糊查询
-            /**
-             if (!StrUtil.isEmpty(username)) {
-             predicatesList.add(cb.like(root.get("username"), "%" + username + "%"));
-             }
-             if (!StrUtil.isEmpty(status)) {
-             predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
-             }
-             **/
+            if (!StrUtil.isEmpty(types)) {
+                try {
+                    predicatesList.add(cb.equal(root.get("types"), AppEnum.valueOf(types)));
+                } catch (IllegalArgumentException ignored) {
+                    // 非法枚举值忽略
+                }
+            }
+
             Predicate[] p = new Predicate[predicatesList.size()];
             query.where(predicatesList.toArray(p));
             query.orderBy(cb.desc(root.get("createdAt")));
