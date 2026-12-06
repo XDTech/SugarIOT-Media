@@ -2,7 +2,6 @@ package org.sugar.media.controller.record;
 
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.lang.Console;
-import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import org.sugar.media.model.node.NodeModel;
 import org.sugar.media.model.record.RecordModel;
@@ -81,11 +80,26 @@ public class MRecordController {
         Map<Long, NodeModel> nodeModelMap = nodeAll.stream().collect(Collectors.toMap(NodeModel::getId, s -> s));
 
         mRecordBeans = mRecordBeans.stream().peek(s -> {
+            // 录制记录保留的是一个 mediaServerId 快照；节点可能被删除，或 mediaServerId 为空/非法，
+            // 此时 nodeModelMap.get(...) 返回 null。原来的判空写的是 nodeAll（列表一般非空），
+            // 并没有检查 nodeModel 本身，导致 nodeModel.getId() NPE。这里改为直接判 nodeModel。
             NodeModel nodeModel = nodeModelMap.get(Convert.toLong(s.getMediaServerId()));
-            if (ObjectUtil.isNotEmpty(nodeAll) && this.mediaCacheService.isOnline(nodeModel.getId())) {
-                s.setPlayUrl(StrUtil.format("http://{}:{}{}", nodeModel.getRemoteIp(), nodeModel.getHttpPort(), s.getFilePath().substring(ZlmApiService.savePathPrefix.length())));
+            if (nodeModel == null) {
+                return;
             }
-
+            if (!this.mediaCacheService.isOnline(nodeModel.getId())) {
+                return;
+            }
+            // filePath 来自 ZLM 回调，可能为空或不带 "www" 前缀；substring 前做保护，避免越界/截错。
+            String filePath = s.getFilePath();
+            if (StrUtil.isBlank(filePath)) {
+                return;
+            }
+            String relativePath = filePath.startsWith(ZlmApiService.savePathPrefix)
+                    ? filePath.substring(ZlmApiService.savePathPrefix.length())
+                    : filePath;
+            s.setPlayUrl(StrUtil.format("http://{}:{}{}",
+                    nodeModel.getRemoteIp(), nodeModel.getHttpPort(), relativePath));
         }).collect(Collectors.toList());
 
 
