@@ -565,6 +565,47 @@ public class ZlmApiService {
 
 
     /**
+     * 删除单个录像文件（ZLMediaKit /index/api/deleteRecordFile）。
+     *
+     * <p>按 folder + file_name 精确定位到具体文件，绝不使用目录删除或模糊匹配。</p>
+     *
+     * @param nodeModel ZLM 节点
+     * @param folder    录像文件所在目录（对应 RecordModel.folder 或从 filePath 解析）
+     * @param fileName  录像文件名（对应 RecordModel.fileName）
+     * @return ZLM 返回结果；code=0 表示删除成功，code=-2 通常表示文件不存在
+     */
+    public CommonBean deleteRecordFile(NodeModel nodeModel, String folder, String fileName) {
+        try {
+            UriComponentsBuilder builder = UriComponentsBuilder
+                    .fromHttpUrl(this.createZlmHost(nodeModel) + "/index/api/deleteRecordFile");
+
+            builder.queryParam("secret", nodeModel.getSecret());
+            builder.queryParam("folder", folder);
+            builder.queryParam("file_name", fileName);
+
+            HttpHeaders headers = new HttpHeaders();
+            HttpEntity<?> entity = new HttpEntity<>(headers);
+            ResponseEntity<CommonBean> exchange = restTemplate.exchange(
+                    builder.toUriString(), HttpMethod.GET, entity, CommonBean.class);
+
+            CommonBean result = exchange.getBody();
+            if (result == null) {
+                CommonBean bean = new CommonBean();
+                bean.setCode(-1);
+                bean.setMsg("ZLM返回数据为空");
+                return bean;
+            }
+            return result;
+        } catch (Exception e) {
+            StaticLog.error("删除ZLM录像文件失败: folder={}, fileName={}, err={}", folder, fileName, e.getMessage());
+            CommonBean bean = new CommonBean();
+            bean.setCode(-1);
+            bean.setMsg(e.getMessage());
+            return bean;
+        }
+    }
+
+    /**
      * 启动 PS-RTP 推流
      *
      * @param nodeModel ZLM节点
