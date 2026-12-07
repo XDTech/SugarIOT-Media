@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.jpa.domain.Specification;
 import org.sugar.media.service.system.RoleService;
+import org.sugar.media.utils.SecurityUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,18 +39,22 @@ public class UserService {
     @Resource
     private RoleService roleService;
 
-
-
+    private final SecurityUtils securityUtils = new SecurityUtils();
     // 查询账户是否存在
 
 
-    public UserModel getUser(String username,Long tenantId) {
-        return this.userRepo.findAllByUsernameAndTenantId(username,tenantId);
+    public UserModel getUser(String username, Long tenantId) {
+        return this.userRepo.findAllByUsernameAndTenantId(username, tenantId);
     }
 
-    public UserModel getUser(String username,Integer tenantCode) {
-        return this.userRepo.findAllByUsernameAndTenantCode(username,tenantCode);
+    public UserModel getUser(String username, Integer tenantCode) {
+        return this.userRepo.findAllByUsernameAndTenantCode(username, tenantCode);
     }
+
+    public UserModel getUser(String username) {
+        return this.userRepo.findAllByUsername(username);
+    }
+
 
     @Transactional
     public UserModel createMUser(UserModel mUser) {
@@ -77,7 +82,7 @@ public class UserService {
     }
 
     // 分页查询
-    public Page<UserModel> getMUserPageList(Integer pi, Integer ps) {
+    public Page<UserModel> getMUserPageList(Integer pi, Integer ps, Long tenantId) {
         // Sort sort = Sort.by(Sort.Direction.DESC, "createdAt");
         PageRequest pageRequest = PageRequest.of(pi - 1, ps);
         Specification<UserModel> specification = new Specification<UserModel>() {
@@ -100,8 +105,16 @@ public class UserService {
                  predicatesList.add(cb.equal(root.get("status"), UserStatusEnum.valueOf(status)));
                  }
                  **/
+
+                if (tenantId != null) {
+                    predicatesList.add(cb.equal(root.get("tenantId"), tenantId));
+                }
+
+
                 Predicate[] p = new Predicate[predicatesList.size()];
+                //====隔离root
                 predicatesList.add(cb.notEqual(root.get("username"), "root"));
+                //====隔离root
                 query.where(predicatesList.toArray(p));
                 query.orderBy(cb.desc(root.get("createdAt")));
                 return query.getGroupRestriction();
@@ -112,6 +125,19 @@ public class UserService {
 
     }
 
+    public UserModel genPwd(UserModel userModel, String newPassword) {
+        // 生成加密盐
+        String salt = this.securityUtils.createSecuritySalt();
+
+        userModel.setSalt(salt);
+        // 生成密码
+
+        String pwd = this.securityUtils.shaEncode(newPassword + salt);
+
+        userModel.setPassword(pwd);
+
+        return userModel;
+    }
 
 
 

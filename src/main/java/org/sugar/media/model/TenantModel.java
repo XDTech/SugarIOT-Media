@@ -46,4 +46,12 @@ public class TenantModel {
     private Integer code;
 
 
+    @Column(unique = true)
+    private String name;// 租户名称（唯一）
+
+
+    private String creditCode;//统一社会信用代码
+
+
+
 }

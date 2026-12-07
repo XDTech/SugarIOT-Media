@@ -14,4 +14,6 @@ public interface TenantRepo  extends JpaRepository<TenantModel, Long>, JpaSpecif
 
     TenantModel findByCode(Integer code);
 
+    TenantModel findByName(String name);
+
 }

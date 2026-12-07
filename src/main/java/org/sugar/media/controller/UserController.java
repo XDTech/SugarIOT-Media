@@ -1,5 +1,6 @@
 package org.sugar.media.controller;
 
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.log.StaticLog;
 import jakarta.annotation.Resource;
 import org.springframework.validation.annotation.Validated;
@@ -60,7 +61,7 @@ public class UserController {
     public ResponseEntity<?> getMUserPageList(@RequestParam Integer pi, @RequestParam Integer ps) {
 
 
-        Page<UserModel> mUserList = this.mUserService.getMUserPageList(pi, ps);
+        Page<UserModel> mUserList = this.mUserService.getMUserPageList(pi, ps, this.userSecurity.getCurrentTenantId());
 
         return ResponseEntity.ok(ResponseBean.createResponseBean(ResponseEnum.Success.getCode(), mUserList.getTotalElements(), mUserList.getContent(), ResponseEnum.Success.getMsg()));
 
@@ -96,7 +97,7 @@ public class UserController {
         StaticLog.info("{}", userBean.toString());
 
         Long tenantId = this.userSecurity.getCurrentAdminUser().getTenantId();
-        UserModel user = this.mUserService.getUser(userBean.getUsername(), tenantId);
+        UserModel user = this.mUserService.getUser(userBean.getUsername());
         if (user != null) {
             return ResponseEntity.ok(ResponseBean.fail("用户已存在"));
         }
@@ -149,7 +150,6 @@ public class UserController {
         mUser.setPostName(userBean.getPostName());
         mUser.setAvatar(userBean.getAvatar());
         mUser.setStatus(UserStatusEnum.valueOf(userBean.getStatus()));
-
 
 
         return ResponseEntity.ok(ResponseBean.success(this.mUserService.updateMUser(mUser)));
@@ -214,6 +214,47 @@ public class UserController {
 
 
     }
+
+
+    // 修改指定账号的username
+    @PutMapping("/account")
+    public ResponseEntity<?> updateAccount(@RequestParam Long id, @RequestParam String username) {
+
+
+        Optional<UserModel> mUser = this.mUserService.getMUser(id);
+
+        if (mUser.isEmpty()) return ResponseEntity.ok(ResponseBean.fail("账户不存在"));
+
+
+        // 查询账号是否存在
+        UserModel user = this.mUserService.getUser(username.trim());
+
+        if (ObjectUtil.isNotEmpty(user) && !user.getId().equals(mUser.get().getId())) {
+            return ResponseEntity.ok(ResponseBean.fail("账户已存在"));
+        }
+
+
+        mUser.get().setUsername(username);
+        this.mUserService.updateMUser(mUser.get());
+
+        return ResponseEntity.ok(ResponseBean.success());
+    }
+
+
+    @PutMapping("/pwd")
+    public ResponseEntity<?> updatePwd(@RequestParam Long id, @RequestParam String pwd) {
+
+
+        Optional<UserModel> mUser = this.mUserService.getMUser(id);
+
+        if (mUser.isEmpty()) return ResponseEntity.ok(ResponseBean.fail("账户不存在"));
+
+
+        this.mUserService.updateMUser(this.mUserService.genPwd(mUser.get(), pwd));
+
+        return ResponseEntity.ok(ResponseBean.success());
+    }
+
 
 }
 
