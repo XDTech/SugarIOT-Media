@@ -5,7 +5,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
@@ -66,8 +65,12 @@ public class RecordCleanupLogModel {
     /** 结束时间 */
     private Date endTime;
 
-    /** 错误信息（失败明细/异常堆栈摘要） */
-    @Lob
+    /**
+     * 错误信息（失败明细/异常堆栈摘要）。
+     * 使用 PostgreSQL 的 text 类型即可满足大文本存储；
+     * 不要加 @Lob —— 在 PostgreSQL 下 @Lob 会映射成 OID 大对象，
+     * 无事务上下文读取时抛「Unable to access lob stream / 大型对象无法在自动确认事务模式使用」。
+     */
     @Column(columnDefinition = "text")
     private String errorMessage;
 
