@@ -48,12 +48,24 @@ public class RedisKeyService {
     @Resource
     private ChannelService channelService;
 
+    @Resource
+    private MediaCacheService mediaCacheService;
+
 
     // media key 过期或者删除
     public void mediaKeyPrefix(String expiredKey) {
         String[] split = expiredKey.split(MediaCacheService.REDIS_KEY_PREFIX);
 
         String mediaId = split[1];
+
+        // Redis 的过期/删除事件是异步投递的：事件产生之后、监听器处理之前，
+        // 心跳可能已经把该 key 重新写为在线。若仍按旧事件广播 offline，
+        // 前端就会出现"在线→离线→在线"的反复横跳。
+        // 因此以处理时刻的实际状态为准，已在线则忽略本次事件。
+        if (this.mediaCacheService.isOnline(Convert.toLong(mediaId))) {
+            return;
+        }
+
         LeastConnectionUtil.removeServerList(mediaId);
 
         Optional<NodeModel> node = this.zlmNodeService.getNode(Convert.toLong(mediaId));
