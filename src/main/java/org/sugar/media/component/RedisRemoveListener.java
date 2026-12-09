@@ -1,5 +1,6 @@
 package org.sugar.media.component;
 
+import cn.hutool.core.lang.Console;
 import jakarta.annotation.Resource;
 import lombok.Data;
 import org.springframework.data.redis.connection.Message;
@@ -30,6 +31,7 @@ public class RedisRemoveListener implements MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         String expiredKey = message.toString();
+        Console.log("移除{}",expiredKey);
         if (expiredKey.startsWith(MediaCacheService.REDIS_KEY_PREFIX)) {
 
 

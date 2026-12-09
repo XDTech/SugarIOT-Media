@@ -54,6 +54,8 @@ public class RedisKeyService {
 
     // media key 过期或者删除
     public void mediaKeyPrefix(String expiredKey) {
+
+        Console.log("过期key：{}",expiredKey);
         String[] split = expiredKey.split(MediaCacheService.REDIS_KEY_PREFIX);
 
         String mediaId = split[1];
